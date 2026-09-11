@@ -22,6 +22,7 @@ import com.oracle.weblogic.imagetool.logging.LoggingFacade;
 import com.oracle.weblogic.imagetool.logging.LoggingFactory;
 import com.oracle.weblogic.imagetool.test.annotations.ReduceTestLogging;
 import com.oracle.weblogic.imagetool.util.DockerfileOptions;
+import com.oracle.weblogic.imagetool.util.TestSetup;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -35,6 +36,24 @@ import static org.junit.jupiter.api.Assertions.fail;
 @ReduceTestLogging(loggerClass = CommonOptions.class)
 @Tag("unit")
 class CommonOptionsTest {
+    @Test
+    void suppliedImagePropertiesAvoidContainerInspection(@TempDir Path tempDir) throws Exception {
+        TestSetup.setup(tempDir);
+        Path properties = tempDir.resolve("base.properties");
+        Files.write(properties, Arrays.asList("javaHome=/opt/java", "oracleHome=/opt/oracle",
+            "packageManager=YUM", "__OS__ID=ol", "__OS__VERSION=8.10"));
+        CreateImage image = new CreateImage();
+        new CommandLine(image).parseArgs("--tag", "test:properties", "--fromImage", "test:base",
+            "--builder", "/no/such/container-builder", "--fromImageProperties", properties.toString());
+        image.setBuildDirectory(Files.createDirectory(tempDir.resolve("build")).toString());
+        image.initializeOptions();
+        image.prepareNewImage();
+        assertFalse(image.dockerfileOptions.installJava());
+        assertFalse(image.dockerfileOptions.installMiddleware());
+        assertEquals("/opt/java", image.dockerfileOptions.java_home());
+        assertEquals("/opt/oracle", image.dockerfileOptions.oracle_home());
+    }
+
     private static void setPrivateField(String fieldname, Object target, Object value)
         throws NoSuchFieldException, IllegalAccessException {
 

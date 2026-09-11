@@ -59,7 +59,7 @@ $ imagetool @/path/to/build_args
       "oracleHome" : "/u01/oracle",
       "oracleHomeGroup" : "oracle",
       "oracleHomeUser" : "oracle",
-      "oracleInstalledProducts" : "WLS,COH,TOPLINK",
+      "oracleInstalledProducts" : "WebLogic Server,OPatch",
       "packageManager" : "YUM",
       "wlsVersion" : "12.2.1.4.0"
     }
@@ -77,7 +77,7 @@ $ imagetool @/path/to/build_args
       "oracleHome" : "/u01/oracle",
       "oracleHomeGroup" : "oracle",
       "oracleHomeUser" : "oracle",
-      "oracleInstalledProducts" : "WLS,COH,TOPLINK",
+      "oracleInstalledProducts" : "WebLogic Server,OPatch",
       "packageManager" : "YUM",
       "wlsVersion" : "12.2.1.4.0"
     }

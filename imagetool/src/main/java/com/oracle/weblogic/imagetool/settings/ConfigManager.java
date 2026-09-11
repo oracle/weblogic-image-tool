@@ -7,7 +7,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -20,7 +19,6 @@ import com.oracle.weblogic.imagetool.logging.LoggingFactory;
 import com.oracle.weblogic.imagetool.patch.PatchMetaData;
 import com.oracle.weblogic.imagetool.util.Architecture;
 
-import static com.oracle.weblogic.imagetool.cachestore.CacheStore.CACHE_DIR_ENV;
 import static com.oracle.weblogic.imagetool.settings.YamlFileConstants.ARCHITECTURE;
 import static com.oracle.weblogic.imagetool.settings.YamlFileConstants.BASE_FMW_VERSION;
 import static com.oracle.weblogic.imagetool.settings.YamlFileConstants.DATE_ADDED;
@@ -56,19 +54,13 @@ public class ConfigManager {
         try {
             Path file;
             if (instance == null) {
-                String result = System.getenv(CACHE_DIR_ENV);
-                if (result != null) {
-                    file = Paths.get(result, "settings.yaml");
-                } else {
-                    file = Paths.get(System.getProperty("user.home"), ".imagetool",
-                        "settings.yaml");
-                }
+                file = UserSettingsFile.getSettingsFilePath();
                 if (!Files.exists(file)) {
                     Files.createDirectories(file.getParent());
                     Files.createFile(file);
                     initImageTool(file);
                 }
-                return new ConfigManager(file);
+                instance = new ConfigManager(file);
             }
             return instance;
 
@@ -89,13 +81,16 @@ public class ConfigManager {
 
     private static void initImageTool(Path file) throws IOException {
         Path parentPath = file.getParent();
-        Files.createFile(Paths.get(parentPath.toString(), "patches.yaml"));
-        Files.createFile(Paths.get(parentPath.toString(), "installer.yaml"));
+        for (String name : new String[] {"patches.yaml", "installers.yaml"}) {
+            Path metadata = parentPath.resolve(name);
+            if (Files.notExists(metadata)) {
+                Files.createFile(metadata);
+            }
+        }
         String dirName = "downloaded_patches";
         Path path = Paths.get(parentPath.toString(), dirName);
-        List<String> fileContents = Arrays.asList("patchDirectory: " + path.toString());
-        Files.createDirectory(path);
-        Files.write(file, fileContents);
+        Files.createDirectories(path);
+        new SettingsFile(file).save(java.util.Collections.singletonMap("patchDirectory", path.toString()));
     }
 
     public String getPatchDirectory() {

@@ -3,9 +3,10 @@ title: "Prerequisites"
 date: 2019-02-23T17:19:24-05:00
 draft: false
 weight: 1
+description: "Learn about the Image Tool's prerequisites."
 ---
 
-- A container image client on the build machine, such as Docker or Podman. 
+- A container image client on the build machine, such as Docker or Podman.
   - For Docker, a minimum version of 18.03.1.ce is required.
   - For Podman, a minimum version of 3.0.1 is required.
 - An installed version of Java to run Image Tool, version 8+. 

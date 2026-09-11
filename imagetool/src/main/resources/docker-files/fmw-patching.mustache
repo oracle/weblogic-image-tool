@@ -17,20 +17,20 @@
 
     {{^strictPatchOrdering}}
         # Apply all patches provided at the same time
-        RUN if [ "$(ls -A {{{tempDir}}}/patches/$TARGETPLATFORM)" ] ; then \
+        RUN test -d "{{{tempDir}}}/patches/$TARGETPLATFORM" \
+        && if [ "$(ls -A "{{{tempDir}}}/patches/$TARGETPLATFORM")" ] ; then \
         {{{oracle_home}}}/OPatch/opatch napply -silent -oh {{{oracle_home}}} -nonrollbackable -phBaseDir {{{tempDir}}}/patches/$TARGETPLATFORM \
-        && test $? -eq 0 \
         && {{{oracle_home}}}/OPatch/opatch util cleanup -silent -oh {{{oracle_home}}} \
-        || (cat {{{oracle_home}}}/cfgtoollogs/opatch/opatch*.log && exit 1) \
+        || { status=$?; cat {{{oracle_home}}}/cfgtoollogs/opatch/opatch*.log || true; exit "$status"; }; \
         fi
     {{/strictPatchOrdering}}
     {{#strictPatchOrdering}}
         # Apply one patch at a time in the order they were specified
-        {{#patches}}
-            RUN if [ "$(ls -A {{{tempDir}}}/patches/$TARGETPLATFORM)" ] ; then \
-            {{{oracle_home}}}/OPatch/opatch apply -silent -oh {{{oracle_home}}} -nonrollbackable {{{tempDir}}}/$TARGETPLATFORMpatches/$TARGETPLATFORM/{{{.}}} \
+        {{#orderedPatches}}
+            RUN if [ "$TARGETPLATFORM" = "{{{platform}}}" ] || [ "{{{platform}}}" = "Generic" ]; then \
+            {{{oracle_home}}}/OPatch/opatch apply -silent -oh {{{oracle_home}}} -nonrollbackable "{{{tempDir}}}/patches/$TARGETPLATFORM/{{{filename}}}"; \
             fi
-        {{/patches}}
+        {{/orderedPatches}}
         RUN {{{oracle_home}}}/OPatch/opatch util cleanup -silent -oh {{{oracle_home}}}
     {{/strictPatchOrdering}}
 {{/isPatchingEnabled}}

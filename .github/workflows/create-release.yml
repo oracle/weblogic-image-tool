@@ -9,16 +9,22 @@ on:
     tags:
       - 'release-*'
 
+permissions:
+  contents: write
+
 jobs:
   release_job:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
-      - run: |
+      - uses: actions/checkout@f43a0e5ff2bd294095638e18286ca9a3d1956744 # v3
+      - name: Build Image Tool installer
+        run: |
+          mvn -version
           mvn -B clean package
       - id: version
-        run: echo "::set-output name=number::`echo "${{ github.ref_name }}" | sed 's/release-//'`"
-      - env:
+        run: echo "number=`echo "${{ github.ref_name }}" | sed 's/release-//'`" >> $GITHUB_OUTPUT
+      - name: Create draft release and attach installer zip
+        env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create ${{ github.ref_name }} \

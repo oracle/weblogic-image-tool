@@ -78,12 +78,43 @@ class OPatchFileTest {
 
     @Test
     void opatchPatchIdTest() {
+        assertTrue(OPatchFile.isOPatchPatch("38256237"));
+        assertTrue(OPatchFile.isOPatchPatch("38256237_13.9.6.0.0"));
+        assertFalse(OPatchFile.isOPatchPatch("382562370"));
+        assertFalse(OPatchFile.isOPatchPatch(null));
         assertTrue(OPatchFile.isOPatchPatch("28186730"), "OPatch bug number");
         assertTrue(OPatchFile.isOPatchPatch("28186730_13.9.4.2.4"), "OPatch bug number with version");
         assertTrue(OPatchFile.isOPatchPatch("28186730_1"), "OPatch bug number with separator");
 
         assertFalse(OPatchFile.isOPatchPatch("28186731"), "Should not match");
         assertFalse(OPatchFile.isOPatchPatch("281867301"), "OPatch bug number with additional number");
+    }
+
+    @Test
+    void selectOpatchFamily() {
+        assertEquals("28186730", OPatchFile.getOpatchBugNum("12.2.1.4.0"));
+        assertEquals("28186730", OPatchFile.getOpatchBugNum("14.1.2.0.0"));
+        assertEquals("38256237", OPatchFile.getOpatchBugNum("14.1.2.25.0"));
+        assertEquals("38256237", OPatchFile.getOpatchBugNum("15.1.1.0.0"));
+    }
+
+    @Test
+    void onlineJakartaDefault() throws Exception {
+        OPatchFile opatch = OPatchFile.getInstance(null, "15.1.1.0.0", null, "user", "password");
+        assertEquals("13.9.6.0.0", opatch.getVersion());
+        // An explicit bug number still overrides version-based selection.
+        opatch = OPatchFile.getInstance("28186730", "15.1.1.0.0", null, "user", "password");
+        assertEquals("13.9.4.2.5", opatch.getVersion());
+    }
+
+    @Test
+    void offlineJakartaDefault(@TempDir Path patchDir) throws Exception {
+        ConfigManager config = ConfigManager.getInstance();
+        addPatchesToLocal(patchDir, config, Paths.get(config.getPatchDetailsFile()), "38256237",
+            "Generic", "jakarta.zip", "13.9.6.0.0");
+        OPatchFile opatch = OPatchFile.getInstance(null, "15.1.1.0.0", null, null, null);
+        assertEquals("13.9.6.0.0", opatch.getVersion());
+        assertEquals(patchDir.resolve("jakarta.zip").toString(), opatch.resolve());
     }
 
     private void checkOpatchVersion(String expectedVersion, String patchId)

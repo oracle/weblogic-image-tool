@@ -6,6 +6,7 @@ package com.oracle.weblogic.imagetool.settings;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStreamWriter;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
@@ -18,7 +19,9 @@ import com.oracle.weblogic.imagetool.logging.LoggingFacade;
 import com.oracle.weblogic.imagetool.logging.LoggingFactory;
 import com.oracle.weblogic.imagetool.patch.PatchMetaData;
 import org.yaml.snakeyaml.DumperOptions;
+import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.introspector.Property;
 import org.yaml.snakeyaml.introspector.PropertyUtils;
 import org.yaml.snakeyaml.nodes.NodeTuple;
@@ -43,8 +46,18 @@ public class SettingsFile {
         // While yaml.loadAs() will do about the same thing, I opted to use Map because Map is more forgiving.
         // Bad fields or extra data fields not in this version of ImageTool will cause yaml.loadAs to completely fail.
         logger.entering();
-        Yaml yaml = new Yaml();
-        Map<String, Object> map = yaml.load(settings);
+        LoaderOptions options = new LoaderOptions();
+        options.setAllowDuplicateKeys(false);
+        Yaml yaml = new Yaml(new SafeConstructor(options));
+        Object value = yaml.load(settings);
+        if (value == null) {
+            return Collections.emptyMap();
+        }
+        if (!(value instanceof Map)) {
+            throw new IllegalArgumentException("Settings must contain a YAML mapping: " + filePath);
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> map = (Map<String, Object>) value;
         logger.exiting(map);
         return map;
     }
@@ -57,8 +70,10 @@ public class SettingsFile {
         Map<String, Object> map = Collections.emptyMap();
         try (InputStream input = Files.newInputStream(filePath)) {
             map = load(input);
+        } catch (java.nio.file.NoSuchFileException missing) {
+            // A new cache may not have a settings file yet.
         } catch (IOException ioe) {
-            // If exception occurs, map will be empty.  parseMap() must handle both empty and populated map.
+            throw new UncheckedIOException("Cannot read settings: " + filePath, ioe);
         }
         logger.exiting(map);
         return map;
@@ -92,7 +107,7 @@ public class SettingsFile {
         //DumperOptions options = new DumperOptions();
         //options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
         //CustomRepresenter representer = new CustomRepresenter(options);
-        Representer representer = new Representer() {
+        Representer representer = new Representer(new DumperOptions()) {
             @Override
             protected NodeTuple representJavaBeanProperty(Object javaBean, Property property, Object propertyValue,
                                                           Tag customTag) {

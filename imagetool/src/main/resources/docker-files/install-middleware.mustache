@@ -57,9 +57,10 @@ RUN case "$TARGETPLATFORM" in \
           {{> install-middleware-pkg }}
         {{/installPackagesForAMD}}
         ;; \
+    *) echo "Unsupported middleware platform: $TARGETPLATFORM" >&2; exit 1 ;; \
     esac \
     && chmod -R g+r {{{oracle_home}}} \
-    || { grep -vh "NOTIFICATION" /tmp/OraInstall*/install*.log || true; }
+    || { status=$?; grep -vh "NOTIFICATION" /tmp/OraInstall*/install*.log || true; exit "$status"; }
 
 
 {{#useOwnerPermsForGroup}}

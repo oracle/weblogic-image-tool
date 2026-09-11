@@ -28,6 +28,17 @@ public class OPatchFile extends PatchFile {
     private static final LoggingFacade logger = LoggingFactory.getLogger(OPatchFile.class);
 
     public static final String DEFAULT_BUG_NUM = "28186730";
+    private static final String JAKARTA_BUG_NUM = "38256237";
+
+    /**
+     * Select the OPatch family for the installed product version.
+     * @param installerVersion version of the product to patch
+     * @return OPatch bug number
+     */
+    public static String getOpatchBugNum(String installerVersion) {
+        return Utils.isEmptyString(installerVersion)
+            || Utils.compareVersions("14.1.2.25", installerVersion) > 0 ? DEFAULT_BUG_NUM : JAKARTA_BUG_NUM;
+    }
 
 
     /**
@@ -40,12 +51,27 @@ public class OPatchFile extends PatchFile {
      */
     public static OPatchFile getInstance(String patchId, String providedVersion, String userid, String password)
         throws AruException, XPathExpressionException, IOException {
+        return getInstance(patchId, null, providedVersion, userid, password);
+    }
+
+    /**
+     * Resolve OPatch using the product version while retaining an explicit OPatch version override.
+     * @param patchId optional OPatch bug number and version
+     * @param installerVersion version of the product to patch
+     * @param providedVersion optional OPatch version
+     * @param userid support username
+     * @param password support password
+     * @return OPatch installer
+     */
+    public static OPatchFile getInstance(String patchId, String installerVersion, String providedVersion,
+                                        String userid, String password)
+        throws AruException, XPathExpressionException, IOException {
 
         logger.entering(patchId);
         String patchNumber = patchId;
         if (patchId == null) {
             // if the user did not provide a patch number, assume the default OPatch bug number
-            patchNumber = DEFAULT_BUG_NUM;
+            patchNumber = getOpatchBugNum(installerVersion);
         } else if (patchId.contains(CacheStore.CACHE_KEY_SEPARATOR)) {
             // if the user provides a specific version, use that version or fail.  like 28186730_13.9.4.2.4
             int separator = patchId.indexOf(CacheStore.CACHE_KEY_SEPARATOR);
@@ -64,7 +90,9 @@ public class OPatchFile extends PatchFile {
                 // Could not find the user requested OPatch version on ARU, checking local cache before giving up
                 Map<String, List<PatchMetaData>> patchSettings = ConfigManager.getInstance().getAllPatches();
                 final String searchVersion = providedVersion;
+                final String searchPatch = patchNumber;
                 Optional<String> p = patchSettings.entrySet().stream()
+                    .filter(e -> searchPatch.equals(e.getKey()))
                     .filter(e -> e.getValue().stream()
                         .anyMatch(m -> m.getPatchVersion().equalsIgnoreCase(searchVersion)))
                     .map(Map.Entry::getKey)
@@ -157,7 +185,7 @@ public class OPatchFile extends PatchFile {
     private static String getLatestCachedVersion(String patchId) {
         String latestVersion = "0.0.0.0.0";
         Map<String, List<PatchMetaData>> patchList = ConfigManager.getInstance().getAllPatches();
-        List<PatchMetaData> patchMetaDataList = patchList.get(patchId);
+        List<PatchMetaData> patchMetaDataList = patchList.getOrDefault(patchId, java.util.Collections.emptyList());
         for (PatchMetaData patchMetaData : patchMetaDataList) {
             String cacheVersion = patchMetaData.getPatchVersion();
             if (Utils.compareVersions(latestVersion, cacheVersion) < 0) {
@@ -176,10 +204,11 @@ public class OPatchFile extends PatchFile {
      * @return true if and only if the patchId matches an OPatch bug number.
      */
     public static boolean isOPatchPatch(String patchId) {
-        if (DEFAULT_BUG_NUM.equals(patchId)) {
+        if (DEFAULT_BUG_NUM.equals(patchId) || JAKARTA_BUG_NUM.equals(patchId)) {
             return true;
         }
-        return patchId != null && patchId.startsWith(DEFAULT_BUG_NUM + CacheStore.CACHE_KEY_SEPARATOR);
+        return patchId != null && (patchId.startsWith(DEFAULT_BUG_NUM + CacheStore.CACHE_KEY_SEPARATOR)
+            || patchId.startsWith(JAKARTA_BUG_NUM + CacheStore.CACHE_KEY_SEPARATOR));
     }
 
     /**

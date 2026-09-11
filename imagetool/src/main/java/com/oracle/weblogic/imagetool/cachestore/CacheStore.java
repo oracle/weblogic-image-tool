@@ -135,9 +135,8 @@ public class CacheStore {
         }
 
         if (!baseFMWVersionExists(installerType, installerDetails, metaData.getBaseFMWVersion())) {
-            logger.severe("IMG-0149", metaData.getBaseFMWVersion(), metaData.getProductVersion(),
-                installerType.toString().toUpperCase());
-            System.exit(2);
+            throw new IllegalArgumentException(Utils.getMessage("IMG-0149", metaData.getBaseFMWVersion(),
+                metaData.getProductVersion(), installerType.toString().toUpperCase()));
         }
 
         if (!Utils.isBaseInstallerType(installerType) && metaData.getBaseFMWVersion() == null) {
@@ -302,10 +301,11 @@ public class CacheStore {
             }
         }
 
-        // Fallback to search for "Generic" for OPatchFile's default bug number
-        if (OPatchFile.DEFAULT_BUG_NUM.equals(bugNumber)) {
+        // Both OPatch families are architecture independent; retain the requested version.
+        if (OPatchFile.isOPatchPatch(bugNumber)) {
             return patchMetaDataList.stream()
                 .filter(patchMetaData -> "Generic".equalsIgnoreCase(patchMetaData.getArchitecture()))
+                .filter(patchMetaData -> patchMetaData.getPatchVersion().equals(version))
                 .findFirst()
                 .orElse(null);
         }
@@ -331,7 +331,7 @@ public class CacheStore {
                     aruPatch.platformName(patchMetaData.getArchitecture())
                         .platform(getAruPlatformId(patchMetaData.getArchitecture()))
                         .patchId(bugNumber)
-                        .fileName(patchMetaData.getLocation())
+                        .fileName(Paths.get(patchMetaData.getLocation()).getFileName().toString())
                         .version(patchMetaData.getPatchVersion());
                     aruPatchList.add(aruPatch);
                 }

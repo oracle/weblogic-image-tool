@@ -18,7 +18,7 @@ import com.oracle.weblogic.imagetool.logging.LoggingFactory;
 import picocli.CommandLine;
 
 /**
- * Utility to convert image tool 1.x cache store to 2.0 format
+ * Utility to convert image tool 1.x cache store to 2.0 format.
  */
 @CommandLine.Command(
     name = "convert",

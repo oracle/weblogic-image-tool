@@ -52,11 +52,11 @@ public class UserSettingsFile {
     /**
      * REST calls to ARU should be retried up to this number of times.
      */
-    private Integer aruRetryMax = null;
+    private Integer aruRetryMax = 10;
     /**
      * The time between each ARU REST call in milliseconds.
      */
-    private Integer aruRetryInterval = null;
+    private Integer aruRetryInterval = 10;
 
     private final SettingsFile settingsFile;
 
@@ -79,8 +79,8 @@ public class UserSettingsFile {
      */
     public UserSettingsFile(Path pathToSettingsFile) {
         settingsFile = new SettingsFile(pathToSettingsFile);
-        installerSettingsFile = pathToSettingsFile.getParent().resolve("installers.yaml").toString();
-        patchSettingsFile = pathToSettingsFile.getParent().resolve("patches.yaml").toString();
+        installerSettingsFile = pathToSettingsFile.toAbsolutePath().getParent().resolve("installers.yaml").toString();
+        patchSettingsFile = pathToSettingsFile.toAbsolutePath().getParent().resolve("patches.yaml").toString();
         installerSettings = new HashMap<>();
         applySettings(settingsFile.load());
     }
@@ -98,6 +98,10 @@ public class UserSettingsFile {
      * @return The path to ~/.imagetool
      */
     public static Path getSettingsDirectory() {
+        String cacheDirectory = System.getenv(com.oracle.weblogic.imagetool.cachestore.CacheStore.CACHE_DIR_ENV);
+        if (cacheDirectory != null && !cacheDirectory.trim().isEmpty()) {
+            return Paths.get(cacheDirectory);
+        }
         return Paths.get(System.getProperty("user.home"), ".imagetool");
     }
 
@@ -283,6 +287,10 @@ public class UserSettingsFile {
         }
 
         patchDirectory = SettingsFile.getValue("patchDirectory", String.class, settings);
+        installerSettingsFile = SettingsFile.getValueOrDefault("installerSettingsFile", String.class, settings,
+            installerSettingsFile);
+        patchSettingsFile = SettingsFile.getValueOrDefault("patchSettingsFile", String.class, settings,
+            patchSettingsFile);
         installerDirectory = SettingsFile.getValue("installerDirectory", String.class, settings);
         buildContextDirectory = SettingsFile.getValue("buildContextDirectory", String.class, settings);
         buildEngine = SettingsFile.getValue("buildEngine", String.class, settings);
@@ -325,7 +333,15 @@ public class UserSettingsFile {
         return installerSettingsFile;
     }
 
+    public String getInstallerSettingsFile() {
+        return installerSettingsFile;
+    }
+
     public String returnPatchSettingsFile() {
+        return patchSettingsFile;
+    }
+
+    public String getPatchSettingsFile() {
         return patchSettingsFile;
     }
 

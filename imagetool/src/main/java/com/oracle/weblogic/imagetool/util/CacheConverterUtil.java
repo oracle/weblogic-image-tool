@@ -3,9 +3,9 @@
 
 package com.oracle.weblogic.imagetool.util;
 
-import java.io.BufferedReader;
-import java.io.FileReader;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -13,9 +13,10 @@ import java.nio.file.attribute.FileTime;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.regex.Matcher;
+import java.util.Properties;
 import java.util.regex.Pattern;
 
+import com.oracle.weblogic.imagetool.cachestore.OPatchFile;
 import com.oracle.weblogic.imagetool.installer.InstallerMetaData;
 import com.oracle.weblogic.imagetool.installer.InstallerType;
 import com.oracle.weblogic.imagetool.logging.LoggingFacade;
@@ -27,7 +28,7 @@ public class CacheConverterUtil {
 
     private static final LoggingFacade logger = LoggingFactory.getLogger(CacheConverterUtil.class);
     public static final String INSTALLER_PATTERN = "^(wls|fmw|ohs|wlsdev|wlsslim|soa|osb|b2b|mft|idm|db19|"
-            + "oud|oid|wcc|wcp|wcs|jdk|wls|odi|wdt)$";
+            + "oud|oid|oam|wcc|wcp|wcs|jdk|odi|wdt)$";
     public static final String IMG_0128 = "IMG-0128";
     public static final String IMG_0129 = "IMG-0129";
 
@@ -37,21 +38,31 @@ public class CacheConverterUtil {
      * @throws IOException when error
      */
     public static void convert(String inputFile) throws IOException {
+        Properties entries = new Properties();
+        try (InputStream input = Files.newInputStream(Paths.get(inputFile))) {
+            entries.load(input);
+        }
         Pattern installerPattern = Pattern.compile(INSTALLER_PATTERN);
-        try (BufferedReader br = new BufferedReader(new FileReader(inputFile))) {
-            String line;
-            while ((line = br.readLine()) != null) {
-                if (line.charAt(0) == '#') {
+        for (String key : new java.util.TreeSet<>(entries.stringPropertyNames())) {
+            String value = entries.getProperty(key);
+            ParsedInfo info;
+            if (!key.isEmpty() && Character.isDigit(key.charAt(0))) {
+                info = parseEntry(key, value, null, true);
+                if (info != null) {
+                    ConfigManager.getInstance().addPatch(info.getKey(), info.getArchitecture(),
+                        info.getFilePath(), info.getVersion(), "Converted from v1", info.getFileDate());
+                }
+            } else {
+                info = parseEntry(key, value, installerPattern, false);
+                if (info == null) {
                     continue;
                 }
-                logger.info("IMG-0137", line);
-                // patches
-                if (Character.isDigit(line.charAt(0))) {
-                    handlePatchPattern(line);
-                } else {
-                    // installer
-                    handleInstallerPattern(installerPattern, line);
-                }
+                InstallerMetaData metadata = new InstallerMetaData(info.getArchitecture(), info.getFilePath(),
+                    Utils.getSha256Hash(info.getFilePath()), info.getFileDate(), info.getVersion(), null);
+                // The legacy cache did not record dependencies. Resolve them when preparing a build,
+                // not while migrating records whose order is unrelated to installation order.
+                ConfigManager.getInstance().addInstaller(InstallerType.fromString(info.getKey()), info.getVersion(),
+                    metadata);
             }
         }
     }
@@ -108,56 +119,7 @@ public class CacheConverterUtil {
      * @return ParsedInfo for temporary holder
      */
     public static ParsedInfo convertInstallerEntry(Pattern installerPattern, String line) {
-        String[] tokens = line.split("=");
-        if (tokens.length == 2) {
-            String filepath = tokens[1];
-            String key = null;
-            String version = null;
-            String arch = null;
-            tokens = tokens[0].split("_");
-
-            if (tokens.length == 2) {
-                key = tokens[0];
-                version = tokens[1];
-                Matcher matcher = installerPattern.matcher(key);
-                if (!matcher.matches()) {
-                    logger.warning(IMG_0129, key, line);
-                    return null;
-                }
-            } else if (tokens.length == 3) {
-                key = tokens[0];
-                version = convertVersionString(tokens[1]);
-                arch = tokens[2];
-                arch = Architecture.fromString(arch).toString();
-            } else {
-                logger.warning(IMG_0128, line);
-                return null;
-            }
-            String fileDate = getFileDate(filepath);
-            if (arch == null) {
-                arch = Utils.standardPlatform(Architecture.getLocalArchitecture().toString());
-            }
-            if (fileDate != null) {
-                return new ParsedInfo(filepath, key, version, arch, fileDate);
-            }
-        } else {
-            logger.warning(IMG_0128, line);
-            return null;
-        }
-        return null;
-    }
-
-
-    private static void handleInstallerPattern(Pattern installerPattern, String line) throws IOException {
-
-        ParsedInfo info = convertInstallerEntry(installerPattern, line);
-        if (info != null) {
-            logger.info("IMG-0147", info.getKey(), info.getVersion(), info.getFilePath(), info.getArchitecture());
-            InstallerMetaData metaData = new InstallerMetaData(info.getArchitecture(), info.getFilePath(),
-                Utils.getSha256Hash(info.getFilePath()), info.getFileDate(), info.getVersion(), info.getVersion());
-            ConfigManager.getInstance().addInstaller(InstallerType.fromString(info.getKey()), info.getVersion(),
-                metaData);
-        }
+        return parseLine(line, installerPattern, false);
     }
 
     /**
@@ -166,46 +128,60 @@ public class CacheConverterUtil {
      * @return ParsedInfo for temporary holder
      */
     public static ParsedInfo convertPatchEntry(String line) {
-        String[] tokens = line.split("=");
-        if (tokens.length == 2) {
-            String filepath = tokens[1];
-            String key = null;
-            String version = null;
-            String arch = null;
-            tokens = tokens[0].split("_");
-            if (tokens.length == 2) {
-                key = tokens[0];
-                version = tokens[1];
-            } else if (tokens.length == 3) {
-                key = tokens[0];
-                version = convertVersionString(tokens[1]);
-                arch = tokens[2];
-                arch = Architecture.fromString(arch).toString();
-            } else {
-                logger.warning(IMG_0128, line);
-                return null;
-            }
-            String fileDate = getFileDate(filepath);
-            if (arch == null) {
-                arch = Utils.standardPlatform(Architecture.getLocalArchitecture().toString());
-            }
-            if (fileDate != null) {
-                return new ParsedInfo(filepath, key, version, arch, fileDate);
-            }
-        } else {
-            logger.warning(IMG_0128, line);
-        }
-        return null;
+        return parseLine(line, null, true);
     }
 
-    private static void handlePatchPattern(String line) throws IOException {
-        ParsedInfo info = convertPatchEntry(line);
-        if (info != null) {
-            logger.info("IMG-0148", info.getKey(), info.getVersion(), info.getFilePath());
-            ConfigManager.getInstance().addPatch(info.getKey(), info.getArchitecture(),
-                info.getFilePath(), info.getVersion(),
-                "Converted from v1", info.getFileDate());
+    private static ParsedInfo parseLine(String line, Pattern installerPattern, boolean patch) {
+        Properties entry = new Properties();
+        try {
+            entry.load(new StringReader(line));
+        } catch (IOException | IllegalArgumentException invalid) {
+            logger.warning(IMG_0128, line);
+            return null;
         }
+        if (entry.size() != 1) {
+            logger.warning(IMG_0128, line);
+            return null;
+        }
+        String key = entry.stringPropertyNames().iterator().next();
+        return parseEntry(key, entry.getProperty(key), installerPattern, patch);
+    }
+
+    private static ParsedInfo parseEntry(String cacheKey, String filepath, Pattern installerPattern, boolean patch) {
+        int separator = cacheKey.indexOf('_');
+        if (separator <= 0 || separator == cacheKey.length() - 1 || Utils.isEmptyString(filepath)) {
+            logger.warning(IMG_0128, cacheKey);
+            return null;
+        }
+        String key = cacheKey.substring(0, separator);
+        if (!patch && !installerPattern.matcher(key).matches()) {
+            logger.warning(IMG_0129, key, cacheKey + "=" + filepath);
+            return null;
+        }
+        String version = cacheKey.substring(separator + 1);
+        String architecture = null;
+        for (Architecture candidate : Architecture.values()) {
+            for (String name : candidate.getAcceptableNames()) {
+                String suffix = "_" + name;
+                int start = version.length() - suffix.length();
+                if (start > 0 && version.regionMatches(true, start, suffix, 0, suffix.length())) {
+                    architecture = candidate.toString();
+                    version = version.substring(0, start);
+                    break;
+                }
+            }
+            if (architecture != null) {
+                break;
+            }
+        }
+        version = convertVersionString(version);
+        if ("wdt".equalsIgnoreCase(key) || OPatchFile.isOPatchPatch(key)) {
+            architecture = Architecture.GENERIC.toString();
+        } else if (architecture == null) {
+            architecture = Utils.standardPlatform(Architecture.getLocalArchitecture().toString());
+        }
+        String fileDate = getFileDate(filepath);
+        return fileDate == null ? null : new ParsedInfo(filepath, key, version, architecture, fileDate);
     }
 
     /**
@@ -214,7 +190,7 @@ public class CacheConverterUtil {
      * @return converted version format string
      */
     public static String convertVersionString(String version) {
-        if (version != null && version.length() == 6) {
+        if (version != null && version.matches("\\d{6}")) {
             // e.g. 122140 141100
             return String.format("%s.%s.%s.%s.%s",
                 version.substring(0,2),

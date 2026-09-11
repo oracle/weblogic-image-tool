@@ -129,15 +129,15 @@ public class CachedFile {
 
         InstallerMetaData metaData = ConfigManager.getInstance()
             .getInstallerForPlatform(installerType, getArchitecture(), getVersion(), getCommonName());
-        if (metaData == null) {
+        if (metaData == null && getArchitecture() == null) {
             metaData = ConfigManager.getInstance()
                 .getInstallerForPlatform(installerType, Architecture.getLocalArchitecture(), getVersion(),
                     getCommonName());
 
-            if (metaData == null) {
-                metaData = ConfigManager.getInstance()
-                    .getInstallerForPlatform(installerType, Architecture.GENERIC, getVersion(), getCommonName());
-            }
+        }
+        if (metaData == null) {
+            metaData = ConfigManager.getInstance()
+                .getInstallerForPlatform(installerType, Architecture.GENERIC, getVersion(), getCommonName());
         }
 
         if (metaData != null) {

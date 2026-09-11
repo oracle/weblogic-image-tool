@@ -10,6 +10,7 @@ import java.util.concurrent.Callable;
 import com.oracle.weblogic.imagetool.api.model.CommandResponse;
 import com.oracle.weblogic.imagetool.logging.LoggingFacade;
 import com.oracle.weblogic.imagetool.logging.LoggingFactory;
+import com.oracle.weblogic.imagetool.settings.ConfigManager;
 import com.oracle.weblogic.imagetool.settings.UserSettingsFile;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -44,6 +45,7 @@ public class SetCommand implements Callable<CommandResponse> {
         if (verifyInput(name.toString(), value)) {
             name.set(settings, value);
             settings.save();
+            ConfigManager.getInstance(UserSettingsFile.getSettingsFilePath());
         } else {
             status = -1;
             message = "Failed to set configuration entry";
@@ -67,7 +69,7 @@ public class SetCommand implements Callable<CommandResponse> {
             }
         }
 
-        if ("defaultBuildPlatform".equalsIgnoreCase(name) || "containerEngine".equalsIgnoreCase(name)) {
+        if ("defaultBuildPlatform".equalsIgnoreCase(name)) {
             if (!"linux/amd64".equals(value) && !"linux/arm64".equals(value)) {
                 logger.severe("IMG-0162");
                 return false;

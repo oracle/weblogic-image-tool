@@ -11,7 +11,9 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import javax.xml.xpath.XPathExpressionException;
 
@@ -22,6 +24,7 @@ import com.oracle.weblogic.imagetool.aru.AruUtil;
 import com.oracle.weblogic.imagetool.aru.InstalledPatch;
 import com.oracle.weblogic.imagetool.aru.InvalidCredentialException;
 import com.oracle.weblogic.imagetool.aru.InvalidPatchNumberException;
+import com.oracle.weblogic.imagetool.aru.NoPatchesFoundException;
 import com.oracle.weblogic.imagetool.cachestore.OPatchFile;
 import com.oracle.weblogic.imagetool.cachestore.PatchFile;
 import com.oracle.weblogic.imagetool.installer.FmwInstallerType;
@@ -148,8 +151,18 @@ public abstract class CommonPatchingOptions extends CommonOptions {
         String psuVersion = findPsuVersion(aruPatches, InstalledPatch.getPsuVersion(installedPatches));
         // add user-provided patch list to any patches that were found for latestPsu or recommendedPatches
         aruPatches.addAll(resolveUserRequestedPatches(psuVersion));
+        // Generic patches may be returned for several target architectures. Apply each artifact once.
+        Map<String, AruPatch> uniquePatches = new LinkedHashMap<>();
+        for (AruPatch patch : aruPatches) {
+            uniquePatches.putIfAbsent(patch.patchId() + "_" + patch.version() + "_" + patch.platformName(), patch);
+        }
+        aruPatches = new ArrayList<>(uniquePatches.values());
 
-        AruUtil.rest().validatePatches(installedPatches, aruPatches, userId, password);
+        // Unreleased cached patches have no ARU release ID. OPatch still validates the complete set.
+        List<AruPatch> patchesKnownToAru = aruPatches.stream()
+            .filter(patch -> !Utils.isEmptyString(patch.release()))
+            .collect(Collectors.toList());
+        AruUtil.rest().validatePatches(installedPatches, patchesKnownToAru, userId, password);
 
         String patchesFolderName = createPatchesTempDirectory().toAbsolutePath().toString();
         Files.createDirectories(Paths.get(patchesFolderName, AMD64_BLD));
@@ -180,9 +193,7 @@ public abstract class CommonPatchingOptions extends CommonOptions {
                 logger.finer("Patch location " + patchLocation + " platform " + platform);
                 File cacheFile = new File(patchLocation);
                 try {
-                    if (patch.fileName() == null) {
-                        patch.fileName(cacheFile.getName());
-                    }
+                    patch.fileName(cacheFile.getName());
                     if (platform.equals(ARM64_BLD) || platform.equalsIgnoreCase("generic")) {
                         Files.copy(Paths.get(patchLocation), Paths.get(patchesFolderName, ARM64_BLD,
                             cacheFile.getName()));
@@ -265,9 +276,23 @@ public abstract class CommonPatchingOptions extends CommonOptions {
 
             List<String> buildPlatforms = getBuildPlatform();
             for (String buildPlatform : buildPlatforms) {
-                List<AruPatch> patchVersions = AruUtil.rest().getPatches(patchId, userId, password)
-                    .filter(p -> p.isApplicableToTarget(Architecture.fromString(buildPlatform).getAruPlatform()))
-                    .collect(Collectors.toList());
+                List<AruPatch> patchVersions;
+                int aruPlatform = Architecture.fromString(buildPlatform).getAruPlatform();
+                try {
+                    patchVersions = AruUtil.rest().getPatches(patchId, userId, password)
+                        .filter(p -> p.isApplicableToTarget(aruPlatform))
+                        .collect(Collectors.toList());
+                } catch (NoPatchesFoundException patchEx) {
+                    String requestedPatchId = patchId;
+                    patchVersions = AruUtil.rest().getPatches(patchId, null, null)
+                        .filter(p -> requestedPatchId.equals(p.patchId()))
+                        .filter(p -> p.isApplicableToTarget(aruPlatform))
+                        .collect(Collectors.toList());
+                    if (patchVersions.isEmpty()) {
+                        throw patchEx;
+                    }
+                    logger.warning("IMG-0171", patchId);
+                }
 
                 // Stack Patch Bundle (SPB) is not a traditional patch.  Patches in SPB are duplicates of recommended.
                 if (patchVersions.stream().anyMatch(AruPatch::isStackPatchBundle)) {
@@ -316,39 +341,43 @@ public abstract class CommonPatchingOptions extends CommonOptions {
 
         List<String> buildPlatforms = getBuildPlatform();
         for (String buildPlatform : buildPlatforms) {
+            List<AruPatch> platformPatches = new ArrayList<>();
             if (recommendedPatches) {
                 // Get the latest PSU and its recommended patches
-                aruPatches = AruUtil.rest()
+                platformPatches.addAll(AruUtil.rest()
                     .getRecommendedPatches(getInstallerType(), getInstallerVersion(),
                         Architecture.fromString(buildPlatform), getCommonName(),
-                        userId, password);
+                        userId, password));
 
-                if (aruPatches.isEmpty()) {
-                    recommendedPatches = false;
+                if (platformPatches.isEmpty()) {
                     logger.info("IMG-0084", getInstallerVersion());
                 } else if (FmwInstallerType.isBaseWeblogicServer(getInstallerType())) {
                     // find and remove all ADR patches in the recommended patches list for base WLS installers
-                    List<AruPatch> discard = aruPatches.stream()
-                        .filter(p -> p.description().startsWith("ADR FOR WEBLOGIC SERVER"))
+                    List<AruPatch> discard = platformPatches.stream()
+                        .filter(p -> p.description() != null
+                            && p.description().startsWith("ADR FOR WEBLOGIC SERVER"))
                         .collect(Collectors.toList());
                     // let the user know that the ADR patches will be discarded
                     discard.forEach(p -> logger.info("IMG-0085", p.patchId()));
-                    aruPatches.removeAll(discard);
+                    platformPatches.removeAll(discard);
                 }
             } else if (latestPsu) {
                 // PSUs for WLS and JRF installers are considered WLS patches
-                aruPatches = AruUtil.rest().getLatestPsu(getInstallerType(), getInstallerVersion(),
+                platformPatches.addAll(AruUtil.rest().getLatestPsu(getInstallerType(), getInstallerVersion(),
                     Architecture.fromString(buildPlatform), getCommonName(),
-                    userId, password);
+                    userId, password));
 
-                if (aruPatches.isEmpty()) {
-                    latestPsu = false;
+                if (platformPatches.isEmpty()) {
                     logger.fine("Latest PSU NOT FOUND, ignoring latestPSU flag");
                 }
             }
-
+            aruPatches.addAll(platformPatches);
         }
 
+        if (aruPatches.isEmpty()) {
+            recommendedPatches = false;
+            latestPsu = false;
+        }
         return aruPatches;
     }
 
@@ -361,7 +390,8 @@ public abstract class CommonPatchingOptions extends CommonOptions {
     void prepareOpatchInstaller(String tmpDir, String opatchBugNumber)
         throws IOException, XPathExpressionException, AruException {
         logger.entering(opatchBugNumber);
-        String filePath = OPatchFile.getInstance(opatchBugNumber, userId, password).resolve();
+        String filePath = OPatchFile.getInstance(opatchBugNumber, getInstallerVersion(), null,
+            userId, password).resolve();
         String filename = new File(filePath).getName();
         Files.copy(Paths.get(filePath), Paths.get(tmpDir, filename));
         dockerfileOptions.setOPatchPatchingEnabled();

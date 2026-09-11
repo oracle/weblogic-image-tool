@@ -100,7 +100,8 @@ public class UpdateImage extends CommonPatchingOptions implements Callable<Comma
                 String password = getPassword();
 
                 if (shouldUpdateOpatch()) {
-                    OPatchFile opatchFile = OPatchFile.getInstance(opatchBugNumber, userId, password);
+                    OPatchFile opatchFile = OPatchFile.getInstance(opatchBugNumber, installerVersion, null,
+                        userId, password);
                     String opatchFilePath = opatchFile.resolve();
 
                     // if there is a newer version of OPatch than contained in the image, update OPatch
@@ -180,7 +181,7 @@ public class UpdateImage extends CommonPatchingOptions implements Callable<Comma
     }
 
     void setImageInstallerType(String value) {
-        imageInstallerType = FmwInstallerType.fromProductList(value);
+        imageInstallerType = FmwInstallerType.fromDistributionList(value);
     }
 
     @Override

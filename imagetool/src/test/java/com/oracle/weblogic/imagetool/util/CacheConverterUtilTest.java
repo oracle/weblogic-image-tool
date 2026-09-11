@@ -5,12 +5,14 @@ package com.oracle.weblogic.imagetool.util;
 
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Properties;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.regex.Pattern;
@@ -18,6 +20,7 @@ import java.util.regex.Pattern;
 import com.oracle.weblogic.imagetool.installer.InstallerType;
 import com.oracle.weblogic.imagetool.logging.LoggingFacade;
 import com.oracle.weblogic.imagetool.logging.LoggingFactory;
+import com.oracle.weblogic.imagetool.settings.ConfigManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,6 +41,42 @@ class CacheConverterUtilTest {
     static Path patch;
     static UnitTestLogHandler logHandler = new UnitTestLogHandler();
     static Pattern installerPattern;
+
+    @Test
+    void migratesPropertiesEscapesCommentsAndBlankLines(@TempDir Path tempDir) throws IOException {
+        TestSetup.setup(tempDir);
+        Path installer = Files.write(tempDir.resolve("installer = café.jar"), fileContents);
+        Path legacy = tempDir.resolve("cache.properties");
+        Properties properties = new Properties();
+        properties.setProperty("wdt_4.3.0", installer.toString());
+        properties.setProperty("28186730_13.9.4.2.10", installer.toString());
+        properties.setProperty("jdk_8u401_b10_x86_64", installer.toString());
+        properties.setProperty("b2b_12.2.1.4.0_amd64", installer.toString());
+        properties.setProperty("fmw_12.2.1.4.0_amd64", installer.toString());
+        try (OutputStream output = Files.newOutputStream(legacy)) {
+            properties.store(output, "legacy cache\n\ncomments");
+        }
+        Files.write(legacy, Arrays.asList("", "# trailing comment", ""),
+            java.nio.file.StandardOpenOption.APPEND);
+        CacheConverterUtil.convert(legacy.toString());
+        ConfigManager config = ConfigManager.getInstance();
+        assertEquals(installer.toString(), config.getInstallerForPlatform(InstallerType.WDT,
+            Architecture.GENERIC, "4.3.0").getLocation());
+        assertEquals(installer.toString(), config.getInstallerForPlatform(InstallerType.JDK,
+            Architecture.AMD64, "8u401_b10").getLocation());
+        assertNotNull(config.getInstallerForPlatform(InstallerType.B2B, Architecture.AMD64, "12.2.1.4.0"));
+        assertNotNull(config.getPatchForPlatform("Generic", "28186730", "13.9.4.2.10"),
+            config.getAllPatches().toString());
+    }
+
+    @Test
+    void keepsUnderscoresInJavaVersions() {
+        CacheConverterUtil.ParsedInfo parsed = CacheConverterUtil.convertInstallerEntry(installerPattern,
+            "jdk_8u401_b10=" + path12213);
+        assertNotNull(parsed);
+        assertEquals("8u401_b10", parsed.getVersion());
+        assertEquals("abcdef", CacheConverterUtil.convertVersionString("abcdef"));
+    }
 
     @BeforeAll
     static void setup(@TempDir Path tempDir) throws IOException {

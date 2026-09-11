@@ -51,7 +51,7 @@ public class CommonCreateOptions extends CommonPatchingOptions {
         if (commonName != null) {
             // reset version
             List<InstallerMetaData> dataList = ConfigManager.getInstance()
-                .listInstallerByCommonName(InstallerType.fromString(getInstallerType().toString()), commonName);
+                .listInstallerByCommonName(getInstallerType().primaryInstaller(), commonName);
             if (dataList != null && !dataList.isEmpty()) {
                 installerVersion = dataList.get(0).getProductVersion();
             } else {
@@ -63,6 +63,9 @@ public class CommonCreateOptions extends CommonPatchingOptions {
         copyOptionsFromImage();
 
 
+        if (commonName == null) {
+            installerVersion = resetInstallerVersion(getInstallerType().primaryInstaller(), installerVersion);
+        }
         List<String> buildPlatforms = getBuildPlatform();
         // Verify version and installers exists first
         verifyInstallers(buildPlatforms);
@@ -135,39 +138,18 @@ public class CommonCreateOptions extends CommonPatchingOptions {
         // Verify version and installers exists first
         for (String buildPlatform : buildPlatforms) {
             Architecture arch = Architecture.fromString(buildPlatform);
-            jdkVersion = resetInstallerVersion(InstallerType.JDK, jdkVersion);
-            verifyInstallerExists(configManager, InstallerType.JDK, arch, jdkVersion, buildPlatform);
-            if (getInstallerType().equals(FmwInstallerType.OID)) {
-                verifyOIDInstallers(configManager, arch, buildPlatform, installerVersion);
-            } else {
-                verifyNormalInstallers(getInstallerType().installerList(), configManager, arch, buildPlatform);
+            if (dockerfileOptions.installJava()) {
+                jdkVersion = resetInstallerVersion(InstallerType.JDK, jdkVersion);
+                verifyInstallerExists(configManager, InstallerType.JDK, arch, jdkVersion, buildPlatform);
+            }
+            if (dockerfileOptions.installMiddleware()) {
+                for (InstallerMetaData metadata : MiddlewareInstall.resolveInstallers(getInstallerType(),
+                    installerVersion, arch, commonName).values()) {
+                    verifyInstallerHash(metadata);
+                }
             }
         }
 
-    }
-
-    void verifyOIDInstallers(ConfigManager configManager, Architecture arch,
-                             String buildPlatform, String installerVersion) throws IOException {
-        verifyInstallerExists(configManager, InstallerType.OID, arch, installerVersion, buildPlatform);
-        InstallerMetaData installerMetaData = configManager.getInstallerForPlatform(InstallerType.OID,
-            arch, installerVersion);
-        if (installerMetaData == null) {
-            throw new IllegalArgumentException(Utils.getMessage("IMG-0145", InstallerType.OID,
-                arch, installerVersion));
-        }
-        String baseFMWVersion = installerMetaData.getBaseFMWVersion();
-        if (baseFMWVersion == null) {
-            baseFMWVersion = installerVersion;
-        }
-        verifyInstallerExists(configManager, InstallerType.FMW, arch, baseFMWVersion, buildPlatform);
-    }
-
-    void verifyNormalInstallers(List<InstallerType> installers, ConfigManager configManager, Architecture arch,
-                                String buildPlatform) throws IOException {
-        for (InstallerType installerType : installers) {
-            installerVersion = resetInstallerVersion(installerType, installerVersion);
-            verifyInstallerExists(configManager, installerType, arch, installerVersion, buildPlatform);
-        }
     }
 
     void verifyInstallerExists(ConfigManager configManager, InstallerType installerType, Architecture arch,

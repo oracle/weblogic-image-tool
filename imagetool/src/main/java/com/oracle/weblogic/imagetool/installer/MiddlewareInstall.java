@@ -11,7 +11,9 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -32,6 +34,7 @@ public class MiddlewareInstall {
 
     private final List<MiddlewareInstallPackage> installerFiles = new ArrayList<>();
     private final FmwInstallerType fmwInstallerType;
+    private final String installerVersion;
 
     /**
      * Get the install metadata for a given middleware install type.
@@ -40,8 +43,9 @@ public class MiddlewareInstall {
     public MiddlewareInstall(FmwInstallerType type, String version, List<Path> responseFiles,
                              List<String> buildPlatform, String buildEngine, String commonName)
         throws FileNotFoundException {
-        logger.info("IMG-0039", type.installerListString(), version);
+        logger.info("IMG-0039", type.installerListString(version), version);
         fmwInstallerType = type;
+        installerVersion = version;
         ConfigManager configManager = ConfigManager.getInstance();
         if (buildPlatform == null) {
             buildPlatform = new ArrayList<>();
@@ -54,10 +58,10 @@ public class MiddlewareInstall {
             }
         }
         Architecture localArchitecture = Architecture.getLocalArchitecture();
-        String originalType = type.toString();
 
 
-        for (InstallerType installerType : type.installerList()) {
+
+        for (InstallerType installerType : type.installerList(version)) {
             for (String platform : buildPlatform) {
 
                 logger.info("IMG-0153", installerType, version, platform);
@@ -68,33 +72,8 @@ public class MiddlewareInstall {
                     logger.warning("IMG-0146");
                 }
                 pkg.type = installerType;
-                if (AMD64_BLD.equals(platform)) {
-                    pkg.installer = new CachedFile(installerType, version, Architecture.AMD64, commonName);
-                }
-                if (ARM64_BLD.equals(platform)) {
-                    pkg.installer = new CachedFile(installerType, version, Architecture.ARM64, commonName);
-                }
-
-                // get the details from cache of whether there is a base version of WLS required.
-                String useVersion = version;
-                if (type.installerList().size() > 1 && installerType == InstallerType.FMW) {
-                    InstallerMetaData productData = configManager.getInstallerForPlatform(
-                        InstallerType.fromString(originalType),
-                        Architecture.fromString(platform), version);
-                    if (productData == null) {
-                        throw new IllegalArgumentException(Utils.getMessage("IMG-0145",
-                            InstallerType.fromString(originalType),
-                            Architecture.fromString(platform), version));
-                    }
-
-                    useVersion = productData.getBaseFMWVersion();
-                }
-
-                InstallerMetaData metaData = configManager.getInstallerForPlatform(installerType, arch, useVersion);
-                if (metaData == null) {
-                    throw new IllegalArgumentException(Utils.getMessage("IMG-0145", installerType,
-                        arch, useVersion));
-                }
+                InstallerMetaData metaData = resolveInstallers(type, version, arch, commonName).get(installerType);
+                pkg.installer = new CachedFile(installerType, metaData.getProductVersion(), arch, commonName);
                 pkg.installerPath = Paths.get(metaData.getLocation());
                 pkg.installerFilename = pkg.installerPath.getFileName().toString();
                 pkg.responseFile = new DefaultResponseFile(installerType, type);
@@ -106,6 +85,43 @@ public class MiddlewareInstall {
             }
         }
         setResponseFiles(responseFiles);
+    }
+
+    /**
+     * Resolve the same installer set for validation and build-context preparation.
+     * @param type requested product or composite stack
+     * @param version product version
+     * @param architecture target architecture
+     * @param commonName optional alias for the primary product
+     * @return installers in installation order
+     */
+    public static Map<InstallerType, InstallerMetaData> resolveInstallers(FmwInstallerType type, String version,
+                                                                        Architecture architecture, String commonName) {
+        ConfigManager config = ConfigManager.getInstance();
+        InstallerType primary = type.primaryInstaller();
+        InstallerMetaData product = config.getInstallerForPlatform(primary, architecture, version, commonName);
+        if (product == null) {
+            throw new IllegalArgumentException(Utils.getMessage("IMG-0145", primary, architecture, version));
+        }
+        Map<InstallerType, InstallerMetaData> result = new LinkedHashMap<>();
+        for (InstallerType installer : type.installerList(version)) {
+            String componentVersion = version;
+            if (installer == InstallerType.FMW && primary != InstallerType.FMW
+                && !Utils.isEmptyString(product.getBaseFMWVersion())) {
+                componentVersion = product.getBaseFMWVersion();
+            }
+            InstallerMetaData metadata = installer == primary ? product
+                : config.getInstallerForPlatform(installer, architecture, componentVersion, commonName);
+            if (metadata == null && installer != primary) {
+                metadata = config.getInstallerForPlatform(installer, architecture, componentVersion);
+            }
+            if (metadata == null) {
+                throw new IllegalArgumentException(Utils.getMessage("IMG-0145", installer,
+                    architecture, componentVersion));
+            }
+            result.put(installer, metadata);
+        }
+        return result;
     }
 
     private static String getJarNameFromInstaller(Path installerFile) throws IOException {
@@ -147,6 +163,7 @@ public class MiddlewareInstall {
             } else if (installPackage.platform.equals(ARM64_BLD)) {
                 buildContextDestination = buildContextDestination + "/" + CTX_FMW + ARM64_BLD;
             }
+            Files.createDirectories(Paths.get(buildContextDestination));
             Files.copy(installPackage.installerPath,
                 Paths.get(buildContextDestination).resolve(installPackage.installerPath.getFileName()));
             installPackage.jarName = getJarNameFromInstaller(installPackage.installerPath);
@@ -175,7 +192,7 @@ public class MiddlewareInstall {
         if (responseFiles.size() != installerFiles.size()) {
             throw new IllegalArgumentException(
                 Utils.getMessage("IMG-0040",
-                    fmwInstallerType.installerListString(),
+                    fmwInstallerType.installerListString(installerVersion),
                     responseFiles.size(),
                     installerFiles.size()));
         }

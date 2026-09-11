@@ -3,12 +3,13 @@ title: "Steps"
 date: 2019-02-23T17:19:24-05:00
 draft: false
 weight: 3
+description: "How to run the quickstart sample."
 ---
 
 
 #### Before you begin
 
-Make sure that you have fulfilled the [Prerequisites]({{< relref "/userguide/prerequisites.md" >}}) and [Setup]({{< relref "/userguide/setup.md" >}}) requirements.
+Make sure that you have fulfilled the [Prerequisites]({{% relref "/userguide/prerequisites.md" %}}) and [Setup]({{% relref "/userguide/setup.md" %}}) requirements.
 
 #### Overview
 
@@ -27,7 +28,7 @@ and save them in a directory of your choice, for example, `/home/acmeuser/wls-in
      `jdk-8u231-linux-x64.tar.gz`
 
 
-2. Use the [Cache Tool]({{< relref "/userguide/tools/cache.md" >}}) to add the installers:
+2. Use the [Cache Tool]({{% relref "/userguide/tools/cache.md" %}}) to add the installers:
 
     ```bash
     $ imagetool cache addInstaller --type jdk --version 8u231 --path /home/acmeuser/wls-installers/jdk-8u231-linux-x64.tar.gz --architecture AMD64
@@ -60,7 +61,7 @@ and save them in a directory of your choice, for example, `/home/acmeuser/wls-in
         version: 12.2.1.3.0
     ```
 
-3. Run the [`imagetool create`]({{< relref "/userguide/tools/create-image.md" >}}) command:
+3. Run the [`imagetool create`]({{% relref "/userguide/tools/create-image.md" %}}) command:
 
    ```bash
    $ imagetool create --tag wls:12.2.1.3.0 --version 12.2.1.3.0 --platform linux/amd64

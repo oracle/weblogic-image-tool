@@ -9,6 +9,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
@@ -42,8 +43,8 @@ public class DockerfileOptions {
     private static final String DEFAULT_INV_LOC = "/u01/oracle";
 
     private static final List<String> DEFAULT_OS_PACKAGES = Arrays.asList(
-        "gzip", "tar", "unzip", "libaio", "libnsl", "jq", "findutils", "diffutils");
-    private static final List<String> BINARY_OS_PACKAGES = Arrays.asList("binutils", "make", "glibc-devel");
+        "gzip", "tar", "unzip", "libaio", "libnsl", "jq", "findutils", "diffutils", "make", "fontconfig", "freetype");
+    private static final List<String> BINARY_OS_PACKAGES = Arrays.asList("binutils", "glibc-devel");
     private static final String WLSIMG_OS_PACKAGES = System.getenv("WLSIMG_OS_PACKAGES");
 
     private static final String DEFAULT_ORAINV_DIR = "/u01/oracle/oraInventory";
@@ -74,6 +75,7 @@ public class DockerfileOptions {
     private String targetImage;
     private PackageManagerType pkgMgr;
     private List<String> patchFilenames;
+    private List<Map<String, String>> orderedPatches;
     private MiddlewareInstall mwInstallers;
     private boolean useOwnerPermsForGroup;
     private boolean usingBusybox;
@@ -968,6 +970,15 @@ public class DockerfileOptions {
         patchFilenames = patchList.stream()
             .map(AruPatch::fileName)
             .collect(Collectors.toList());
+        orderedPatches = new ArrayList<>();
+        for (AruPatch patch : patchList) {
+            Map<String, String> entry = new LinkedHashMap<>();
+            entry.put("filename", patch.fileName());
+            entry.put("platform", patch.platformName());
+            if (!orderedPatches.contains(entry)) {
+                orderedPatches.add(entry);
+            }
+        }
 
         return this;
     }
@@ -975,6 +986,11 @@ public class DockerfileOptions {
     @SuppressWarnings("unused")
     public List<String> patches() {
         return patchFilenames;
+    }
+
+    @SuppressWarnings("unused")
+    public List<Map<String, String>> orderedPatches() {
+        return orderedPatches;
     }
 
     /**

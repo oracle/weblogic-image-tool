@@ -8,7 +8,10 @@ description: "The Image Tool maintains metadata on the local file system for pat
 
 The Image Tool maintains a local file cache store. This store is used to look up where the Java, WebLogic Server installers, and WebLogic Server patches reside in the local file system.
 
-By default, the cache store is located in the user's ```$HOME/.imagetool``` directory.  Under this directory, the lookup information is stored in the ```.metadata``` file.  All automatically downloaded patches also reside in this directory.
+By default, the cache metadata is located in the user's `$HOME/.imagetool` directory. Installer and patch
+records are stored in `installers.yaml` and `patches.yaml`; `.metadata` is the legacy properties format.
+A newly initialized cache stores downloaded patches in its `downloaded_patches` subdirectory, unless
+`patchDirectory` is configured differently.
 
 In this release, there is a `settings.yaml` in the cache directory.  This file controls the default settings of image tool.  For example: 
 
@@ -24,11 +27,15 @@ patchDirectory: /home/acmeuser/.imagetool/oraclePatches
 The installers and patches details are stored separately into two different files. `installers.yaml` and `patches.yaml`.  By default these two files are stored in the same 
 directory of `settings.yaml`.
 
-You can change the default cache store location by setting the environment variable `WLSIMG_CACHEDIR`: ?? TODO 
+Set `WLSIMG_CACHEDIR` to relocate the settings and cache metadata used by both `config` and `cache` commands:
 
 ```bash
 $ export WLSIMG_CACHEDIR="/path/to/cachedir"
 ```
+
+Explicit `installerSettingsFile`, `patchSettingsFile`, and `patchDirectory` entries in `settings.yaml`
+override their default locations and are retained when saving configuration. YAML settings must contain
+ordinary mappings; Java object tags and duplicate keys are rejected.
 
 You use the `cache` command to manipulate the local file cache. There are several subcommands for the cache feature.
 

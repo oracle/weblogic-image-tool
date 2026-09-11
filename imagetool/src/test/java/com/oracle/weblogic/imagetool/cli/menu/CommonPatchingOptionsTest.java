@@ -20,6 +20,7 @@ import com.oracle.weblogic.imagetool.installer.FmwInstallerType;
 import com.oracle.weblogic.imagetool.test.annotations.ReduceTestLogging;
 import com.oracle.weblogic.imagetool.util.Architecture;
 import com.oracle.weblogic.imagetool.util.InvalidPatchIdFormatException;
+import com.oracle.weblogic.imagetool.util.Utils;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
@@ -97,12 +98,23 @@ class CommonPatchingOptionsTest {
     }
 
     @Test
-    void invalidPatchIdTooFewDigits() {
+    void acceptsLegacyPatchNumber() throws Exception {
         CreateImage createImage = new CreateImage();
         new CommandLine(createImage).parseArgs("--tag", "tag:1", "--user", "derek", "--password", "xxx",
             "--patches", "1234567");
 
-        assertThrows(InvalidPatchIdFormatException.class, createImage::initializeOptions);
+        createImage.initializeOptions();
+        assertTrue(createImage.applyingPatches());
+    }
+
+    @Test
+    void patchVersionsAllowMultipleDigitsPerComponent() throws Exception {
+        Utils.validatePatchIds(Collections.singletonList("1234567890_14.1.2.25.10"), true);
+        Utils.validatePatchIds(Collections.singletonList("28186730_13.9.4.2.10"), false);
+        assertThrows(InvalidPatchIdFormatException.class,
+            () -> Utils.validatePatchIds(Collections.singletonList("12345678_14..2"), true));
+        assertThrows(InvalidPatchIdFormatException.class,
+            () -> Utils.validatePatchIds(Collections.singletonList("12345678"), false));
     }
 
     @Test
