@@ -1,4 +1,4 @@
-// Copyright (c) 2021, Oracle and/or its affiliates.
+// Copyright (c) 2021, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.cli.menu;
@@ -47,7 +47,7 @@ public class CreateAuxImage extends CommonOptions
             String dockerfile = Utils.writeDockerfile(buildDir() + File.separator + "Dockerfile",
                 "aux-image.mustache", dockerfileOptions, dryRun);
 
-            runDockerCommand(dockerfile, getInitialBuildCmd(buildDir()));
+            runImageBuild(dockerfile);
         } catch (Exception ex) {
             logger.fine("**ERROR**", ex);
             return CommandResponse.error(ex.getMessage());

@@ -1,4 +1,4 @@
-// Copyright (c) 2019, 2024, Oracle and/or its affiliates.
+// Copyright (c) 2019, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.installer;
@@ -57,7 +57,6 @@ public class MiddlewareInstall {
                 buildPlatform.add(Architecture.getLocalArchitecture().name());
             }
         }
-        Architecture localArchitecture = Architecture.getLocalArchitecture();
 
 
 
@@ -68,11 +67,11 @@ public class MiddlewareInstall {
                 platform = Utils.standardPlatform(platform);
                 MiddlewareInstallPackage pkg = new MiddlewareInstallPackage();
                 Architecture arch = Architecture.fromString(platform);
-                if (localArchitecture != arch) {
-                    logger.warning("IMG-0146");
-                }
                 pkg.type = installerType;
                 InstallerMetaData metaData = resolveInstallers(type, version, arch, commonName).get(installerType);
+                if ("12.2.1.4.0".equals(metaData.getProductVersion())) {
+                    logger.warning("IMG-0146");
+                }
                 pkg.installer = new CachedFile(installerType, metaData.getProductVersion(), arch, commonName);
                 pkg.installerPath = Paths.get(metaData.getLocation());
                 pkg.installerFilename = pkg.installerPath.getFileName().toString();

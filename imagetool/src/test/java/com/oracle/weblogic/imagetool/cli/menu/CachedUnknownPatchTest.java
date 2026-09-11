@@ -150,7 +150,7 @@ class CachedUnknownPatchTest {
         CreateImage createImage = new CreateImage();
         new CommandLine(createImage).parseArgs("--tag", "test:latest", "--version", INSTALLER_VERSION,
             "--platform", platforms, "--user", "user", "--password", "password",
-            "--recommendedPatches", "--patches", KNOWN_PATCH + "," + UNKNOWN_PATCH);
+            "--recommendedPatches", "--patches", KNOWN_PATCH + "," + UNKNOWN_PATCH, "--push");
         createImage.setBuildDirectory(buildDir.toString());
         return createImage;
     }

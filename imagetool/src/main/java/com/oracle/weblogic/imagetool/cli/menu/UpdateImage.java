@@ -15,7 +15,6 @@ import java.util.concurrent.Callable;
 
 import com.oracle.weblogic.imagetool.api.model.CommandResponse;
 import com.oracle.weblogic.imagetool.aru.InstalledPatch;
-import com.oracle.weblogic.imagetool.builder.BuildCommand;
 import com.oracle.weblogic.imagetool.cachestore.OPatchFile;
 import com.oracle.weblogic.imagetool.installer.FmwInstallerType;
 import com.oracle.weblogic.imagetool.logging.LoggingFacade;
@@ -136,8 +135,6 @@ public class UpdateImage extends CommonPatchingOptions implements Callable<Comma
                 }
             }
 
-            BuildCommand cmdBuilder = getInitialBuildCmd(buildDir());
-
             // build wdt args if user passes --wdtModelPath
             wdtOptions.handleWdtArgs(dockerfileOptions, buildDir());
             dockerfileOptions.setWdtCommand(wdtOperation);
@@ -159,7 +156,7 @@ public class UpdateImage extends CommonPatchingOptions implements Callable<Comma
             String dockerfile = Utils.writeDockerfile(buildDir() + File.separator + "Dockerfile",
                 "Update_Image.mustache", dockerfileOptions, dryRun);
 
-            runDockerCommand(dockerfile, cmdBuilder);
+            runImageBuild(dockerfile);
             if (!dryRun) {
                 wdtOptions.handleResourceTemplates(imageTag());
             }

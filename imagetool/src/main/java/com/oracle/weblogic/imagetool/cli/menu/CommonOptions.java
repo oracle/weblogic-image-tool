@@ -1,4 +1,4 @@
-// Copyright (c) 2019, 2025, Oracle and/or its affiliates.
+// Copyright (c) 2019, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.cli.menu;
@@ -25,6 +25,7 @@ import com.oracle.weblogic.imagetool.api.model.CommandResponse;
 import com.oracle.weblogic.imagetool.aru.InvalidCredentialException;
 import com.oracle.weblogic.imagetool.builder.AbstractCommand;
 import com.oracle.weblogic.imagetool.builder.BuildCommand;
+import com.oracle.weblogic.imagetool.builder.PushCommand;
 import com.oracle.weblogic.imagetool.cli.HelpVersionProvider;
 import com.oracle.weblogic.imagetool.inspect.OperatingSystemProperties;
 import com.oracle.weblogic.imagetool.logging.LoggingFacade;
@@ -122,6 +123,22 @@ public abstract class CommonOptions {
     }
 
 
+    List<AbstractCommand> getBuildCommands(String contextFolder) {
+        BuildCommand build = getInitialBuildCmd(contextFolder);
+        List<AbstractCommand> commands = new ArrayList<>();
+        commands.add(build);
+        if (build.isPodman() && push) {
+            commands.add(new PushCommand(buildEngine).manifest(build.getBuildPlatforms().size() > 1).tag(imageTag));
+        }
+        return commands;
+    }
+
+    void runImageBuild(String dockerfile) throws IOException, InterruptedException {
+        for (AbstractCommand command : getBuildCommands(buildDir())) {
+            runDockerCommand(dockerfile, command);
+        }
+    }
+
     /**
      * Builds the options for docker build command.
      *
@@ -130,24 +147,12 @@ public abstract class CommonOptions {
     BuildCommand getInitialBuildCmd(String contextFolder) {
         logger.entering();
 
-        if (buildPlatform == null) {
-            buildPlatform = new ArrayList<>();
-        }
-        if (buildPlatform.isEmpty()) {
-            ConfigManager configManager = ConfigManager.getInstance();
-            if (configManager.getDefaultBuildPlatform() != null) {
-                buildPlatform.add(configManager.getDefaultBuildPlatform());
-            } else {
-                buildPlatform.add(Architecture.getLocalArchitecture().name());
-            }
-        }
-
-
+        List<String> platforms = getBuildPlatform();
         BuildCommand cmdBuilder = new BuildCommand(buildEngine, contextFolder)
             .useBuildx(useBuildx)
             .forceRm(!skipcleanup)
             .tag(imageTag)
-            .platform(buildPlatform)
+            .platform(platforms)
             .network(buildNetwork)
             .pull(buildPull)
             .additionalOptions(buildOptions)
@@ -156,19 +161,26 @@ public abstract class CommonOptions {
             .buildArg("https_proxy", httpsProxyUrl, httpsProxyUrl != null && httpsProxyUrl.contains("@"))
             .buildArg("no_proxy", nonProxyHosts);
 
-        // if it is multiplatform build and using docker
-
-        if (buildId != null && useBuildx) {
-            // if push is specified, ignore load value
-            if (!buildEngine.equalsIgnoreCase("podman")) {
-                if (push) {
-                    cmdBuilder.push(push);
-                } else if (load) {
-                    cmdBuilder.load(load);
-                } else {
-                    cmdBuilder.push(true);
+        if (push && load) {
+            throw new IllegalArgumentException("Choose either --push or --load, not both.");
+        }
+        boolean customOutput = buildOptions != null && buildOptions.stream().anyMatch(option ->
+            "--output".equals(option) || "-o".equals(option) || option.startsWith("--output=")
+                || option.startsWith("-o="));
+        if (cmdBuilder.usesBuildx()) {
+            if (push) {
+                cmdBuilder.push(true);
+            } else if (load) {
+                cmdBuilder.load(true);
+            } else if (!customOutput) {
+                if (platforms.size() > 1) {
+                    throw new IllegalArgumentException("Multi-platform Docker builds require --push, --load "
+                        + "(with a compatible image store), or an explicit --output build option.");
                 }
+                cmdBuilder.load(true);
             }
+        } else if (!cmdBuilder.isPodman() && (push || load || customOutput)) {
+            throw new IllegalArgumentException("Docker output options require --useBuildx=true.");
         }
         logger.exiting();
         return cmdBuilder;
@@ -229,6 +241,8 @@ public abstract class CommonOptions {
         buildId = UUID.randomUUID().toString();
         logger.info(HelpVersionProvider.versionString());
         logger.info("IMG-0016", buildId);
+        // Validate the build and output selection before preparing installers or contacting services.
+        getInitialBuildCmd(".");
         dockerfileOptions = new DockerfileOptions(buildId);
         dockerfileOptions.setBaseImage(fromImage);
 
@@ -374,7 +388,7 @@ public abstract class CommonOptions {
      * @return architecture list
      */
     public List<String> getBuildPlatform() {
-        if (buildPlatform == null) {
+        if (buildPlatform == null || buildPlatform.isEmpty()) {
             buildPlatform = new ArrayList<>();
             java.lang.String platform = ConfigManager.getInstance().getDefaultBuildPlatform();
             if (platform == null) {
@@ -534,27 +548,31 @@ public abstract class CommonOptions {
         names = {"--platform"},
         paramLabel = "<target platform>",
         split = ",",
-        description = "Set the target platform to build. Example: linux/amd64 or linux/arm64"
+        description = "Target platform(s), comma-separated. Example: linux/amd64,linux/arm64"
     )
     private List<String> buildPlatform;
 
     @Option(
         names = {"--push"},
-        description = "push the image to the remote repository, only used when building multiplatform images"
+        description = "Push the resulting image to its registry. Never enabled implicitly."
     )
     private boolean push = false;
 
     @Option(
         names = {"--load"},
-        description = "load the image to the local repository, only used when building multiplatform images"
+        description = "Load the result locally. Multi-platform loading requires a compatible Docker image store."
     )
     private boolean load = false;
 
     @Option(
         names = {"--useBuildx"},
-        description = "Use the BuildKit for building the container image (default is true)"
+        defaultValue = "true",
+        arity = "0..1",
+        fallbackValue = "true",
+        description = "Use Docker Buildx (default: true; always used for multiple Docker platforms). "
+            + "Set false for plain single-platform docker build. Not used with Podman."
     )
-    private boolean useBuildx;
+    private boolean useBuildx = true;
 
     @Parameters(
         description = "Container build options.",

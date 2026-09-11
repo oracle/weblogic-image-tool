@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import com.oracle.weblogic.imagetool.api.model.CachedFile;
+import com.oracle.weblogic.imagetool.builder.AbstractCommand;
 import com.oracle.weblogic.imagetool.logging.LoggingFacade;
 import com.oracle.weblogic.imagetool.logging.LoggingFactory;
 import com.oracle.weblogic.imagetool.test.annotations.ReduceTestLogging;
@@ -30,12 +31,113 @@ import picocli.CommandLine;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 @ReduceTestLogging(loggerClass = CommonOptions.class)
 @Tag("unit")
 class CommonOptionsTest {
+    private CreateImage buildCommand(String... options) {
+        CreateImage image = new CreateImage();
+        List<String> args = new ArrayList<>(Arrays.asList("--tag", "test:build", "--platform", "linux/amd64"));
+        args.addAll(Arrays.asList(options));
+        new CommandLine(image).parseArgs(args.toArray(new String[0]));
+        return image;
+    }
+
+    @Test
+    void dockerBuildxLoadsSinglePlatformByDefault() {
+        List<String> command = buildCommand().getInitialBuildCmd("/context").getCommand(false);
+        assertEquals(Arrays.asList("docker", "buildx", "build"), command.subList(0, 3));
+        assertTrue(command.contains("--load"));
+        assertFalse(command.contains("--push"));
+        assertFalse(command.contains("--force-rm"));
+    }
+
+    @Test
+    void dockerMultiplePlatformsUseOneBuildAndExplicitPush() {
+        List<AbstractCommand> commands = buildCommand("--platform", "linux/arm64", "--push",
+            "--useBuildx=false").getBuildCommands("/context");
+        assertEquals(1, commands.size());
+        List<String> command = commands.get(0).getCommand(false);
+        assertTrue(command.contains("buildx"));
+        assertTrue(command.contains("linux/amd64,linux/arm64"));
+        assertTrue(command.contains("--push"));
+        assertFalse(command.contains("--load"));
+    }
+
+    @Test
+    void dockerMultiplePlatformsRequireOutputChoice() {
+        assertThrows(IllegalArgumentException.class,
+            () -> buildCommand("--platform", "linux/arm64").getBuildCommands("/context"));
+        assertThrows(IllegalArgumentException.class,
+            () -> buildCommand("--push", "--load").getBuildCommands("/context"));
+        assertThrows(IllegalArgumentException.class,
+            () -> buildCommand("--useBuildx=false", "--push").getBuildCommands("/context"));
+    }
+
+    @Test
+    void dockerMultiLoadAndCustomExporterAreExplicitChoices() {
+        List<String> loadCommand = buildCommand("--platform", "linux/arm64", "--load")
+            .getInitialBuildCmd("/context").getCommand(false);
+        assertTrue(loadCommand.contains("--load"));
+        List<String> exportCommand = buildCommand("--platform", "linux/arm64", "--",
+            "--output=type=oci,dest=image.tar").getInitialBuildCmd("/context").getCommand(false);
+        assertTrue(exportCommand.contains("--output=type=oci,dest=image.tar"));
+        assertFalse(exportCommand.contains("--push"));
+        assertFalse(exportCommand.contains("--load"));
+    }
+
+    @Test
+    void duplicatePlatformsDoNotTriggerMultiPlatformOutputRequirement() {
+        List<String> command = buildCommand("--platform", "amd64").getInitialBuildCmd("/context").getCommand(false);
+        assertEquals("linux/amd64", command.get(command.indexOf("--platform") + 1));
+        assertTrue(command.contains("--load"));
+    }
+
+    @Test
+    void podmanAssemblesManifestWithoutManualCommandsOrImplicitPush() {
+        List<AbstractCommand> commands = buildCommand("--builder", "/usr/bin/podman", "--platform", "linux/arm64")
+            .getBuildCommands("/context");
+        assertEquals(1, commands.size());
+        List<String> build = commands.get(0).getCommand(false);
+        assertTrue(build.contains("--manifest"));
+        assertTrue(build.contains("linux/amd64,linux/arm64"));
+        assertFalse(build.contains("--tag"));
+        assertFalse(build.contains("buildx"));
+        assertFalse(build.contains("--progress=plain"));
+    }
+
+    @Test
+    void podmanPushesAllManifestImagesOnlyWhenRequested() {
+        List<AbstractCommand> commands = buildCommand("--builder", "podman", "--platform", "linux/arm64", "--push")
+            .getBuildCommands("/context");
+        assertEquals(2, commands.size());
+        assertEquals("podman manifest push --all test:build", commands.get(1).toString());
+        assertFalse(commands.get(0).getCommand(false).contains("--push"));
+        assertEquals("podman push test:build", buildCommand("--builder", "podman", "--push")
+            .getBuildCommands("/context").get(1).toString());
+    }
+
+    @Test
+    void failedBuildDoesNotPublish(@TempDir Path tempDir) throws Exception {
+        List<String> attempted = new ArrayList<>();
+        CreateImage image = new CreateImage() {
+            @Override
+            void runDockerCommand(String dockerfile, AbstractCommand command) throws IOException {
+                attempted.add(command.toString());
+                throw new IOException("simulated build failure");
+            }
+        };
+        new CommandLine(image).parseArgs("--tag", "test:build", "--builder", "podman",
+            "--platform", "linux/amd64,linux/arm64", "--push");
+        image.setBuildDirectory(tempDir.toString());
+        assertThrows(IOException.class, () -> image.runImageBuild("FROM scratch"));
+        assertEquals(1, attempted.size());
+        assertTrue(attempted.get(0).startsWith("podman build "));
+    }
+
     @Test
     void suppliedImagePropertiesAvoidContainerInspection(@TempDir Path tempDir) throws Exception {
         TestSetup.setup(tempDir);

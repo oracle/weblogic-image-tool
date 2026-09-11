@@ -1,12 +1,18 @@
-// Copyright (c) 2020, 2024, Oracle and/or its affiliates.
+// Copyright (c) 2020, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.builder;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 
 import com.oracle.weblogic.imagetool.logging.LoggingFacade;
 import com.oracle.weblogic.imagetool.logging.LoggingFactory;
@@ -69,17 +75,69 @@ public class BuildCommand extends AbstractCommand {
      * @return this
      */
     public BuildCommand platform(List<String> value) {
-        buildPlatforms = value;
+        buildPlatforms = value == null ? Collections.emptyList() : new ArrayList<>(value);
         if (value == null || value.isEmpty()) {
             return this;
         }
         command.add("--platform");
         command.add(String.join(",", value));
-        // Only use buildx for multi platform build
-        if (value.size() > 1) {
-            useBuildx = true;
-        }
         return this;
+    }
+
+    /**
+     * Whether this command uses Docker Buildx, including automatic multi-platform selection.
+     * @return true for Docker Buildx commands
+     */
+    public boolean usesBuildx() {
+        return !isPodman() && (useBuildx || buildPlatforms.size() > 1);
+    }
+
+    /**
+     * Identify Podman even when the executable is supplied as an absolute path.
+     * @return true for the Podman executable
+     */
+    public boolean isPodman() {
+        String name = executable.replace('\\', '/');
+        name = name.substring(name.lastIndexOf('/') + 1);
+        return "podman".equalsIgnoreCase(name) || "podman.exe".equalsIgnoreCase(name);
+    }
+
+    @Override
+    public void run(Path dockerLog) throws IOException, InterruptedException {
+        if (isPodman() && buildPlatforms.size() > 1) {
+            Process version = new ProcessBuilder(executable, "version", "--format",
+                "{{.Client.Version}} {{if .Server}}{{.Server.Version}}{{end}}")
+                .redirectError(ProcessBuilder.Redirect.INHERIT).start();
+            try {
+                if (!version.waitFor(30, TimeUnit.SECONDS)) {
+                    throw new IOException("Timed out checking Podman version; "
+                        + "multi-platform builds require Podman 5.0+.");
+                }
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(version.getInputStream()))) {
+                    if (version.exitValue() != 0 || !supportedPodmanVersions(reader.readLine())) {
+                        throw new IOException("Multi-platform builds require Podman 5.0+ on the client and server.");
+                    }
+                }
+            } finally {
+                if (version.isAlive()) {
+                    version.destroyForcibly();
+                }
+            }
+        }
+        super.run(dockerLog);
+    }
+
+    static boolean supportedPodmanVersions(String versions) {
+        if (Utils.isEmptyString(versions)) {
+            return false;
+        }
+        for (String version : versions.trim().split("\\s+")) {
+            if (!version.matches("[0-9]+\\.[0-9]+\\.[0-9]+.*")
+                || Utils.compareVersions(version, "5.0.0") < 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -89,7 +147,7 @@ public class BuildCommand extends AbstractCommand {
      * @return this
      */
     public BuildCommand forceRm(boolean value) {
-        if (value && useBuildx) {
+        if (value) {
             command.add("--force-rm");
         }
         return this;
@@ -194,11 +252,16 @@ public class BuildCommand extends AbstractCommand {
     public List<String> getCommand(boolean showPasswords) {
         List<String> result = new ArrayList<>();
         result.add(executable);
-        if (useBuildx) {
+        if (usesBuildx()) {
             result.add("buildx");
         }
         result.add("build");
-        result.addAll(command);
+        for (String option : command) {
+            if (!usesBuildx() || !"--force-rm".equals(option)) {
+                result.add(isPodman() && buildPlatforms.size() > 1 && "--tag".equals(option)
+                    ? "--manifest" : option);
+            }
+        }
         if (additionalOptions != null && !additionalOptions.isEmpty()) {
             result.addAll(additionalOptions);
         }
@@ -206,7 +269,9 @@ public class BuildCommand extends AbstractCommand {
             result.addAll(arg.toList(showPasswords));
         }
         result.add(context);
-        result.add("--progress=plain");
+        if (!isPodman()) {
+            result.add("--progress=plain");
+        }
 
         return result;
     }
@@ -226,32 +291,6 @@ public class BuildCommand extends AbstractCommand {
 
     public List<String> getBuildPlatforms() {
         return buildPlatforms;
-    }
-
-    /**
-     * Substitute the platform value.
-     * @param platform platform value used for substitution
-     */
-    public void substitutePlatform(String platform) {
-        for (int i = 0; i < command.size() - 1; i++) {
-            if (command.get(i).equals("--platform")) {
-                command.set(i + 1, platform);
-            }
-        }
-    }
-
-    /**
-     * Substitute the tagname value.
-     * @param tagName platform value used for substitution
-     */
-    public String substituteTagName(String tagName) {
-        for (int i = 0; i < command.size() - 1; i++) {
-            if (command.get(i).equals("--tag")) {
-                command.set(i + 1, tagName);
-                return command.get(i + 1);
-            }
-        }
-        return null;
     }
 
     /**

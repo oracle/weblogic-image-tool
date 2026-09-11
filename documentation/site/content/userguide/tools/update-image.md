@@ -41,7 +41,10 @@ Update WebLogic Docker image with selected patches
 | `--passwordEnv` | Environment variable containing the Oracle Support password, see `--user`. |  |
 | `--passwordFile` | Path to a file containing just the Oracle Support password, see `--user`.  |  |
 | `--patches` | Comma separated list of patch IDs. Example: `12345678,87654321` |  |
-| `--platform` | Set the target platform to build.  Supported values: `linux/amd64` or `linux/arm64`. |   |
+| `--platform` | Comma-separated target platforms: `linux/amd64`, `linux/arm64`, or both. See [multi-platform builds](../multiplatform-build). |
+| `--useBuildx` | Use Docker Buildx (default: true). Set `--useBuildx=false` for plain single-platform Docker builds. Podman does not use Buildx. |
+| `--load` | Load the Docker result locally; multiple platforms require a compatible image store. |
+| `--push` | Publish the result to its registry after a successful build. Never implicit. |
 | `--pull` | Always attempt to pull a newer version of base images during the build. | |
 | `--recommendedPatches` | (DEPRECATED) Find and apply the latest PatchSet Update and recommended patches. This takes precedence over `--latestPSU`. See [Additional information](#--recommendedpatches). |  |
 | `--resourceTemplates` | One or more files containing placeholders that need to be resolved by the Image Tool. See [Resource Template Files](#resource-template-files). |  |

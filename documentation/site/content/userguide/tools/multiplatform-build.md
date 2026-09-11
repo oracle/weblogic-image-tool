@@ -6,16 +6,40 @@ weight: 1
 description: "Experimental Support for building cross-platform and multi-platforms images."
 ---
 
-The rewrite retains experimental platform-aware build preparation, but reliable single-command
-cross-platform/multi-platform building is deferred. The examples below document the original experiments,
-not a verified release workflow. Native builds on separate machines remain the intended fallback.
+Image Tool can build `linux/amd64` and `linux/arm64` images from one host using emulation for the
+non-native architecture. Docker uses Buildx; Podman 5.0 or later uses its native multi-platform build
+and manifest support. Image Tool does not create or configure builders or install emulators automatically.
 
-The reported hang appears to involve OUI repeatedly launching shell processes to unpack files, with a
-suspected race. Duplicate QEMU processes alone do not establish that QEMU is the cause. The September 2026
-fixes preserve installer failure exit codes; they do not resolve or validate this OUI hang, and do not
-change the existing process-launch workaround or Buildx behavior.
+**Known limitation:** OUI 12.2.1.4.0 can hang during installation under cross-architecture emulation,
+with Docker or Podman and in either direction. Native builds have worked on both architectures.
+The 14.1.2.0.0/JDK 21 combination has also completed under emulation, but this does not guarantee every
+other version or environment. Builds of 12.2.1.4.0 remain allowed with a warning; use a native builder
+for that version if installation hangs. The existing Java process-launch option is retained, not a fix
+for this limitation.
 
 ## Prerequisite:
+
+Docker requires the Buildx plugin and a builder supporting the requested platforms. Check with
+`docker buildx inspect --bootstrap`. A `docker-container` builder can be configured separately if needed.
+Single-platform Docker builds use Buildx and `--load` by default; `--useBuildx=false` retains plain
+`docker build` for one platform. Multiple Docker platforms always select Buildx.
+
+For multiple Docker platforms, explicitly choose `--push`, `--load`, or a build exporter such as
+`-- --output=type=oci,dest=image.tar`. Multi-platform `--load` requires a compatible builder and a
+containerd-backed Docker image store; the classic Docker image store cannot load a manifest list.
+Nothing is pushed implicitly. See [Docker multi-platform builds](https://docs.docker.com/build/building/multi-platform/).
+
+For multi-platform Podman builds, Image Tool requires Podman 5.0+ on both the client and server
+(when remote). This is the supported baseline, not a claim that the feature first appeared in 5.0.
+Podman builds all requested platforms with `podman build --platform ... --manifest <tag>` and stores
+the manifest locally. `--load` is unnecessary with Podman. When `--push` is requested, a successful
+multi-platform build is followed by `podman manifest push --all <tag>`; single-platform results use
+`podman push <tag>`. There is no Image Tool loop creating per-platform tags or assembling manifests.
+See [Podman build](https://docs.podman.io/en/v5.0.0/markdown/podman-build.1.html).
+
+Do not combine `--push` and `--load`. Registry publishing requires an appropriate image tag and login.
+`--dryRun --skipcleanup` prints the build/publish commands and retains the context without executing them;
+the Podman version check runs only for an actual multi-platform build.
 
 When building cross or multi-platform images, the `docker` or `podman` command depends on QEMU emulation setup in the build environment. In 
 a Linux environment, you can add QEMU support depending on your distribution and releases.  You will also need to setup
@@ -118,30 +142,24 @@ $ imagetool.sh create --tag myrepo/wls14110:20250111-arm64 --platform linux/arm6
 $ docker push myrepo/wls14110:20250111-arm64
 ```
 
-3. Create the manifest.
+3. Create the manifest referencing both published images.
 
 ```bash
-$ docker manifest create myrepo/wls14110:20250111
+$ docker manifest create myrepo/wls14110:20250111 \
+    myrepo/wls14110:20250111-amd64 myrepo/wls14110:20250111-arm64
 ```
 
-4. Add the images to the manifest.
+4. Push the manifest to the repository.
 
 ```bash
-$ docker manifest add myrepo/wls14110:20250111 myrepo/wls14110:20250111-amd64
-$ docker manifest add myrepo/wls14110:20250111 myrepo/wls14110:20250111-arm64
-```
-
-5. Push the manifest to the repository.
-
-```bash
-$ docker manifest push myrepo/wls14110:20250111 myrepo/wls14110:20250111
+$ docker manifest push myrepo/wls14110:20250111
 ```
 
 
 ## Known Problems.
 
-1. During building cross platform image, for example if you are on a `AMD644` platform building a `ARM64` platform, you will
-see it stuck in `Copying Files`
+1. The 12.2.1.4.0 OUI installer can hang under cross-architecture emulation, for example when an
+`AMD64` host builds an `ARM64` image. It may stop progressing during `Copying Files`:
 
 ```
 #31 14.93 Setting ORACLE_HOME...

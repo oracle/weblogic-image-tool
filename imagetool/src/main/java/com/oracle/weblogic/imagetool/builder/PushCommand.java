@@ -1,29 +1,35 @@
-// Copyright (c) 2024, Oracle and/or its affiliates.
+// Copyright (c) 2024, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.builder;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
-import com.oracle.weblogic.imagetool.logging.LoggingFacade;
-import com.oracle.weblogic.imagetool.logging.LoggingFactory;
 import com.oracle.weblogic.imagetool.util.Utils;
 
 public class PushCommand extends AbstractCommand {
-    private static final LoggingFacade logger = LoggingFactory.getLogger(PushCommand.class);
-
     private final String executable;
     private final List<String> command;
+    private boolean manifest;
 
     /**
-     * Create a manifest command for manipulating manifest.
+     * Create a Podman publishing command.
+     * @param buildEngine container engine executable
      */
-    public PushCommand(String buildEngine, String contextFolder) {
-        Objects.requireNonNull(contextFolder);
+    public PushCommand(String buildEngine) {
         executable = buildEngine;
         command = new ArrayList<>();
+    }
+
+    /**
+     * Publish a manifest list and all referenced images instead of a single image.
+     * @param value true for a multi-platform result
+     * @return this
+     */
+    public PushCommand manifest(boolean value) {
+        manifest = value;
+        return this;
     }
 
 
@@ -45,7 +51,13 @@ public class PushCommand extends AbstractCommand {
     public List<String> getCommand(boolean showPasswords) {
         List<String> result = new ArrayList<>();
         result.add(executable);
+        if (manifest) {
+            result.add("manifest");
+        }
         result.add("push");
+        if (manifest) {
+            result.add("--all");
+        }
         result.addAll(command);
         return result;
     }

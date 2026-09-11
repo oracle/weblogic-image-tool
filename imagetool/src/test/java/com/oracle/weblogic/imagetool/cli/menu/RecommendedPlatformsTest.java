@@ -45,7 +45,7 @@ class RecommendedPlatformsTest {
     private CreateImage command(String option) throws Exception {
         CreateImage command = new CreateImage();
         new CommandLine(command).parseArgs(option, "--tag", "test:1", "--user", "test", "--password", "test",
-            "--platform", "linux/amd64,linux/arm64");
+            "--platform", "linux/amd64,linux/arm64", "--push");
         command.initializeOptions();
         return command;
     }
