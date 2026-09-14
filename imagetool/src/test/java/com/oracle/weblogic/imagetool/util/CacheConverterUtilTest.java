@@ -1,4 +1,4 @@
-// Copyright (c) 2025, Oracle and/or its affiliates.
+// Copyright (c) 2025, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.util;
@@ -124,7 +124,7 @@ class CacheConverterUtilTest {
 
         assertEquals(InstallerType.WLS.toString().toLowerCase(), result.getKey().toLowerCase());
         assertEquals("12.2.1.3.0", result.getVersion());
-        assertEquals(Utils.standardPlatform(Architecture.getLocalArchitecture().toString()), result.getArchitecture());
+        assertEquals("Generic", result.getArchitecture());
         assertEquals(path12213.toString(), result.getFilePath());
         assertEquals(LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE), result.getFileDate());
 
@@ -212,8 +212,7 @@ class CacheConverterUtilTest {
         assertEquals("12.2.1.4.0", result.getVersion());
         assertEquals(patch.toString(), result.getFilePath());
         assertEquals(LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE), result.getFileDate());
-        assertEquals(Utils.standardPlatform(Architecture.getLocalArchitecture().toString()),
-            result.getArchitecture());
+        assertEquals("Generic", result.getArchitecture());
     }
 
     @Test

@@ -1,4 +1,4 @@
-// Copyright (c) 2019, 2022, Oracle and/or its affiliates.
+// Copyright (c) 2019, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.cachestore;
@@ -127,13 +127,6 @@ public class CacheStore {
             installerMetaDataMap.put(commonName, new ArrayList<>());
             installerMetaDataList = installerMetaDataMap.get(commonName);
         }
-        // Before adding see if one same already existed.
-        if (installerMetaDataList.contains(metaData)) {
-            logger.info("IMG-0135", metaData.toString());
-        } else {
-            installerMetaDataList.add(metaData);
-        }
-
         if (!baseFMWVersionExists(installerType, installerDetails, metaData.getBaseFMWVersion())) {
             throw new IllegalArgumentException(Utils.getMessage("IMG-0149", metaData.getBaseFMWVersion(),
                 metaData.getProductVersion(), installerType.toString().toUpperCase()));
@@ -141,6 +134,13 @@ public class CacheStore {
 
         if (!Utils.isBaseInstallerType(installerType) && metaData.getBaseFMWVersion() == null) {
             metaData.setBaseFMWVersion(metaData.getProductVersion());
+        }
+
+        // Compare normalized metadata so repeating an import cannot append the defaulted dependency again.
+        if (installerMetaDataList.contains(metaData)) {
+            logger.info("IMG-0135", metaData.toString());
+        } else {
+            installerMetaDataList.add(metaData);
         }
 
         // Update the list
@@ -301,16 +301,12 @@ public class CacheStore {
             }
         }
 
-        // Both OPatch families are architecture independent; retain the requested version.
-        if (OPatchFile.isOPatchPatch(bugNumber)) {
-            return patchMetaDataList.stream()
-                .filter(patchMetaData -> "Generic".equalsIgnoreCase(patchMetaData.getArchitecture()))
-                .filter(patchMetaData -> patchMetaData.getPatchVersion().equals(version))
-                .findFirst()
-                .orElse(null);
-        }
-
-        return null;
+        // Preserve v1's unsuffixed fallback, but never substitute the other architecture.
+        return patchMetaDataList.stream()
+            .filter(patchMetaData -> "Generic".equalsIgnoreCase(patchMetaData.getArchitecture()))
+            .filter(patchMetaData -> patchMetaData.getPatchVersion().equals(version))
+            .findFirst()
+            .orElse(null);
     }
 
     /**
@@ -472,21 +468,17 @@ public class CacheStore {
                 return foundInstaller.get();
             }
 
-            if (Utils.isGenericInstallerAcceptable(installerType)) {
-                //If it can't find the specialized platform, try generic.
-                logger.info("IMG-0152", installerType, installerVersion, platformName);
+            // Preserve the legacy unsuffixed fallback after trying the exact architecture.
+            logger.info("IMG-0152", installerType, installerVersion, platformName);
 
-                foundInstaller = installerMetaDataList.stream()
-                    .filter(installerMetaData -> Architecture.GENERIC.getAcceptableNames()
-                            .contains(installerMetaData.getArchitecture()))
-                    .filter(installerMetaData ->
-                        installerMetaData.getProductVersion().equals(installerVersion))
-                        .findFirst();
+            foundInstaller = installerMetaDataList.stream()
+                .filter(installerMetaData -> Architecture.GENERIC.getAcceptableNames()
+                        .contains(installerMetaData.getArchitecture()))
+                .filter(installerMetaData -> installerMetaData.getProductVersion().equals(installerVersion))
+                .findFirst();
 
-                if (foundInstaller.isPresent()) {
-                    return foundInstaller.get();
-                }
-
+            if (foundInstaller.isPresent()) {
+                return foundInstaller.get();
             }
         }
         return null;

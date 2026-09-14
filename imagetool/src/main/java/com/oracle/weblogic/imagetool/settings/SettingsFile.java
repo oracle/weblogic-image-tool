@@ -1,4 +1,4 @@
-// Copyright (c) 2023, Oracle and/or its affiliates.
+// Copyright (c) 2023, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.settings;
@@ -9,6 +9,7 @@ import java.io.OutputStreamWriter;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.Map;
@@ -142,14 +143,20 @@ public class SettingsFile {
             Files.createDirectories(parent);
         }
 
-        try (OutputStreamWriter output = new OutputStreamWriter(Files.newOutputStream(filePath))) {
-            //DumperOptions options = new DumperOptions();
-            //options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
-            Yaml yaml = new Yaml(getYamlRepresenter());
-            yaml.dump(data, output);
+        // Serialize before touching the destination, then atomically replace it. A failed migration write
+        // must not truncate the user's existing cache. Unsupported atomic replacement fails safely.
+        String contents = asYaml(data);
+        Path temporary = Files.createTempFile(filePath.toAbsolutePath().getParent(), ".imagetool-", ".yaml");
+        try {
+            try (OutputStreamWriter output = new OutputStreamWriter(Files.newOutputStream(temporary))) {
+                output.write(contents);
+            }
+            Files.move(temporary, filePath, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException ioe) {
             logger.severe("Failed saved user settings: {0}", ioe.getMessage(), ioe);
             throw ioe;
+        } finally {
+            Files.deleteIfExists(temporary);
         }
     }
 

@@ -69,4 +69,28 @@ class SettingsSafetyTest {
         new SettingsFile(file).save(Collections.singletonMap("quoted:key", "path with = and spaces"));
         assertEquals("path with = and spaces", new SettingsFile(file).load().get("quoted:key"));
     }
+
+    @Test
+    void serializationFailureDoesNotTruncateExistingMetadata() throws IOException {
+        Path file = yaml("existing: preserved\n");
+        Object invalid = new Object() {
+            public String getValue() {
+                throw new IllegalStateException("Cannot serialize");
+            }
+        };
+        assertThrows(RuntimeException.class, () -> new SettingsFile(file).save(invalid));
+        assertEquals("existing: preserved\n", new String(Files.readAllBytes(file), StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void failedReplacementPreservesDestinationAndRemovesTemporaryFile() throws IOException {
+        Path directory = Files.createDirectory(tempDir.resolve("installers.yaml"));
+        Path existing = Files.write(directory.resolve("keep"), Collections.singletonList("preserved"));
+        assertThrows(IOException.class,
+            () -> new SettingsFile(directory).save(Collections.singletonMap("key", "value")));
+        assertEquals(Collections.singletonList("preserved"), Files.readAllLines(existing));
+        try (java.util.stream.Stream<Path> files = Files.list(tempDir)) {
+            assertEquals(1, files.count());
+        }
+    }
 }

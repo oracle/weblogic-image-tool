@@ -275,3 +275,18 @@ If you downloaded the release version ```12.2.1.3.190416``` of the patch, then y
 Usage: imagetool cache convert
 Convert cache settings from v1 to v2
 ```
+
+Conversion reads `$WLSIMG_CACHEDIR/.metadata`, or `~/cache/.metadata` when the environment variable is unset
+or blank. The v2 settings and metadata use `$WLSIMG_CACHEDIR`, or `~/.imagetool`, and respect existing custom
+metadata paths. The original metadata and installer/patch files are not modified.
+
+Architecture-specific entries are retained separately. Unsuffixed v1 entries become `Generic` fallbacks;
+an exact platform match takes precedence. This preserves v1 lookup behavior, not a guarantee that an artifact
+runs on both platforms. Product dependencies are resolved during build preparation using the requested platform
+and, for migrated entries, the product version. Conversion does not require the base installer to be present yet.
+
+Exit code `0` means all entries were imported or already present (an empty cache also succeeds). Exit code `1`
+indicates missing/unreadable input, invalid entries, conflicts, or read/write failures. The output identifies
+the source and destination files, failed keys and artifact paths, and imported/unchanged/ignored/failed counts.
+The obsolete `cache.dir` setting is ignored. Existing conflicting records are retained, not overwritten.
+After a partial conversion, correct the reported errors and rerun; unchanged entries are not duplicated.

@@ -1,4 +1,4 @@
-// Copyright (c) 2020, 2024, Oracle and/or its affiliates.
+// Copyright (c) 2020, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.cachestore;
@@ -150,12 +150,10 @@ class CachedFileTest {
         InstallerMetaData metaData = ConfigManager.getInstance().getInstallerForPlatform(InstallerType.WLS,
             Architecture.AMD64, VER_12213);
 
-        // verify the cache is setup as expected.
-        // wls_12.2.1.3.0 is in the cache, but wls_12.2.1.3.0_amd64 is NOT in the cache
-        assertNull(metaData);
-        metaData = ConfigManager.getInstance().getInstallerForPlatform(InstallerType.WLS,
-            Architecture.GENERIC, VER_12213);
+        // No amd64-specific entry exists. The shared lookup now preserves v1's unsuffixed fallback,
+        // including callers that resolve a base installer without going through CachedFile.
         assertNotNull(metaData);
+        assertEquals("Generic", metaData.getArchitecture());
         String expected = metaData.getLocation();
         assertEquals(expected, wlsNoArch.resolve(), "CachedFile returned wrong file");
     }

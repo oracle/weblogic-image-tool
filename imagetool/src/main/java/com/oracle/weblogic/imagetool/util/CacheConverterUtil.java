@@ -1,4 +1,4 @@
-// Copyright (c) 2025, Oracle and/or its affiliates.
+// Copyright (c) 2025, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.util;
@@ -13,14 +13,16 @@ import java.nio.file.attribute.FileTime;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Collections;
+import java.util.List;
 import java.util.Properties;
 import java.util.regex.Pattern;
 
-import com.oracle.weblogic.imagetool.cachestore.OPatchFile;
 import com.oracle.weblogic.imagetool.installer.InstallerMetaData;
 import com.oracle.weblogic.imagetool.installer.InstallerType;
 import com.oracle.weblogic.imagetool.logging.LoggingFacade;
 import com.oracle.weblogic.imagetool.logging.LoggingFactory;
+import com.oracle.weblogic.imagetool.patch.PatchMetaData;
 import com.oracle.weblogic.imagetool.settings.ConfigManager;
 
 
@@ -35,35 +37,107 @@ public class CacheConverterUtil {
     /**
      * convert cache file to new format.
      * @param inputFile input cache file
-     * @throws IOException when error
+     * @return counts of imported, unchanged, ignored and failed entries
+     * @throws IOException when the source cannot be read
      */
-    public static void convert(String inputFile) throws IOException {
+    public static ConversionResult convert(String inputFile) throws IOException {
         Properties entries = new Properties();
         try (InputStream input = Files.newInputStream(Paths.get(inputFile))) {
             entries.load(input);
         }
         Pattern installerPattern = Pattern.compile(INSTALLER_PATTERN);
+        ConversionResult result = new ConversionResult();
         for (String key : new java.util.TreeSet<>(entries.stringPropertyNames())) {
             String value = entries.getProperty(key);
-            ParsedInfo info;
-            if (!key.isEmpty() && Character.isDigit(key.charAt(0))) {
-                info = parseEntry(key, value, null, true);
-                if (info != null) {
-                    ConfigManager.getInstance().addPatch(info.getKey(), info.getArchitecture(),
-                        info.getFilePath(), info.getVersion(), "Converted from v1", info.getFileDate());
-                }
-            } else {
-                info = parseEntry(key, value, installerPattern, false);
-                if (info == null) {
-                    continue;
-                }
-                InstallerMetaData metadata = new InstallerMetaData(info.getArchitecture(), info.getFilePath(),
-                    Utils.getSha256Hash(info.getFilePath()), info.getFileDate(), info.getVersion(), null);
-                // The legacy cache did not record dependencies. Resolve them when preparing a build,
-                // not while migrating records whose order is unrelated to installation order.
-                ConfigManager.getInstance().addInstaller(InstallerType.fromString(info.getKey()), info.getVersion(),
-                    metadata);
+            if ("cache.dir".equals(key)) {
+                logger.info("Ignoring legacy cache.dir setting: {0}; artifact paths are retained.", value);
+                result.ignored++;
+                continue;
             }
+            try {
+                boolean patch = !key.isEmpty() && Character.isDigit(key.charAt(0));
+                ParsedInfo info = parseEntry(key, value, installerPattern, patch);
+                if (info == null) {
+                    throw new IOException("Invalid entry or inaccessible artifact");
+                }
+                String digest = Utils.getSha256Hash(info.getFilePath());
+                if (digest.isEmpty()) {
+                    throw new IOException("Cannot read artifact to compute SHA-256");
+                }
+                if (importEntry(info, digest, patch)) {
+                    result.imported++;
+                } else {
+                    result.unchanged++;
+                }
+            } catch (IOException | RuntimeException failure) {
+                result.failed++;
+                logger.severe("IMG-0173", key, value, failure.getMessage());
+            }
+        }
+        logger.info("IMG-0172", inputFile, result.imported, result.unchanged, result.ignored, result.failed);
+        return result;
+    }
+
+    private static boolean importEntry(ParsedInfo info, String digest, boolean patch) throws IOException {
+        ConfigManager config = ConfigManager.getInstance();
+        String platform = Utils.standardPlatform(info.getArchitecture());
+        if (patch) {
+            List<PatchMetaData> existing = config.getAllPatches().getOrDefault(info.getKey(), Collections.emptyList());
+            for (PatchMetaData entry : existing) {
+                if (platform.equals(entry.getArchitecture()) && info.getVersion().equals(entry.getPatchVersion())) {
+                    checkExisting(info, digest, entry.getLocation(), entry.getDigest());
+                    return false;
+                }
+            }
+            config.addPatch(info.getKey(), platform, info.getFilePath(), info.getVersion(),
+                "Converted from v1", info.getFileDate());
+        } else {
+            InstallerType type = InstallerType.fromString(info.getKey());
+            List<InstallerMetaData> existing = config.getInstallers()
+                .getOrDefault(type.name(), Collections.emptyMap())
+                .getOrDefault(info.getVersion(), Collections.emptyList());
+            for (InstallerMetaData entry : existing) {
+                if (platform.equals(entry.getArchitecture()) && info.getVersion().equals(entry.getProductVersion())) {
+                    checkExisting(info, digest, entry.getLocation(), entry.getDigest());
+                    return false;
+                }
+            }
+            // v1 dependencies use the product version and are resolved when preparing the build.
+            config.addInstaller(type, info.getVersion(), new InstallerMetaData(platform, info.getFilePath(),
+                digest, info.getFileDate(), info.getVersion(), null));
+        }
+        return true;
+    }
+
+    private static void checkExisting(ParsedInfo info, String digest, String location, String existingDigest)
+        throws IOException {
+        if (!info.getFilePath().equals(location) || !digest.equals(existingDigest)) {
+            throw new IOException("Conflicting v2 entry for " + info.getKey() + " " + info.getVersion()
+                + " " + info.getArchitecture() + "; existing artifact: " + location
+                + ". Existing metadata retained; resolve the conflict before retrying.");
+        }
+    }
+
+    public static class ConversionResult {
+        private int imported;
+        private int unchanged;
+        private int ignored;
+        private int failed;
+
+        public int getImported() {
+            return imported;
+        }
+
+        public int getUnchanged() {
+            return unchanged;
+        }
+
+        public int getIgnored() {
+            return ignored;
+        }
+
+        public int getFailed() {
+            return failed;
         }
     }
 
@@ -175,10 +249,8 @@ public class CacheConverterUtil {
             }
         }
         version = convertVersionString(version);
-        if ("wdt".equalsIgnoreCase(key) || OPatchFile.isOPatchPatch(key)) {
+        if (architecture == null) {
             architecture = Architecture.GENERIC.toString();
-        } else if (architecture == null) {
-            architecture = Utils.standardPlatform(Architecture.getLocalArchitecture().toString());
         }
         String fileDate = getFileDate(filepath);
         return fileDate == null ? null : new ParsedInfo(filepath, key, version, architecture, fileDate);
@@ -206,7 +278,7 @@ public class CacheConverterUtil {
     private static String getFileDate(String filepath) {
         try {
             Path path = Paths.get(filepath);
-            if (Files.exists(path)) {
+            if (Files.isRegularFile(path)) {
                 FileTime modifiedTime = Files.getLastModifiedTime(path);
                 LocalDate today = modifiedTime.toInstant()
                     .atZone(ZoneId.systemDefault())
