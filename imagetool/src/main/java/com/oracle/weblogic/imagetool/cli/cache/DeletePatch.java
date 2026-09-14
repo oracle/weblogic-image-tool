@@ -1,4 +1,4 @@
-// Copyright (c) 2024, Oracle and/or its affiliates.
+// Copyright (c) 2024, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.cli.cache;
@@ -10,9 +10,11 @@ import java.util.Optional;
 
 import com.oracle.weblogic.imagetool.api.model.CommandResponse;
 import com.oracle.weblogic.imagetool.cachestore.CacheStoreException;
+import com.oracle.weblogic.imagetool.cli.PlatformConverter;
 import com.oracle.weblogic.imagetool.patch.PatchMetaData;
 import com.oracle.weblogic.imagetool.settings.ConfigManager;
 import com.oracle.weblogic.imagetool.util.Architecture;
+import com.oracle.weblogic.imagetool.util.Utils;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -32,8 +34,8 @@ public class DeletePatch extends CacheOperation {
     @Override
     public CommandResponse call() throws CacheStoreException {
         // Early validation - fail fast if required parameters are missing
-        if (patchId == null || version == null || architecture == null) {
-            return CommandResponse.success("IMG-0126");
+        if (Utils.isEmptyString(patchId) || Utils.isEmptyString(version) || architecture == null) {
+            return CommandResponse.error("IMG-0126");
         }
 
         ConfigManager configManager = ConfigManager.getInstance();
@@ -76,19 +78,25 @@ public class DeletePatch extends CacheOperation {
 
     @Option(
         names = {"--patchId"},
-        description = "Bug num"
+        description = "Bug num",
+        required = true
     )
     private String patchId;
 
     @Option(
         names = {"--version"},
-        description = "Specific version to delete"
+        description = "Specific version to delete",
+        required = true
     )
     private String version;
 
     @Option(
-        names = {"--architecture"},
-        description = "Specific architecture to delete"
+        names = {"--platform", "--architecture", "-a"},
+        paramLabel = "<platform>",
+        converter = PlatformConverter.class,
+        description = "One platform to delete: linux/amd64, linux/arm64, or Generic."
+            + " Accepts architecture shorthand. --architecture and -a are compatibility aliases.",
+        required = true
     )
     private Architecture architecture;
 

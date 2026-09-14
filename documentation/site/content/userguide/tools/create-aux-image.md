@@ -24,7 +24,7 @@ Usage: imagetool createAuxImage [OPTIONS]
 | `--tag` | **(Required)** Tag for the final build image. Example: `store/oracle/mydomain:1`  |   |
 | `--additionalBuildCommands` | Path to a file with additional build commands. For more details, see [Additional information](#--additionalbuildcommands). |
 | `--additionalBuildFiles` | Additional files that are required by your `additionalBuildCommands`.  A comma separated list of files that should be copied to the build context. See [Additional information](#--additionalbuildfiles). |
-| `--builder`, `-b` | Executable to process the Dockerfile. Use the full path of the executable if not on your path. | Defaults to `docker`, or, when set, to the value in environment variable `WLSIMG_BUILDER`. |
+| `--builder`, `-b` | Executable to process the Dockerfile. Use the full path of the executable if not on your path. Overrides environment and saved engine settings for both building and inspection. | `WLSIMG_BUILDER`, then configured `buildEngine`, then `docker`. |
 | `--buildNetwork` | Networking mode for the RUN instructions during the image build.  See `--network` for Docker `build`.  |   |
 | `--chown` | `userid:groupid` to be used for creating files within the image, such as the WDT installer, WDT model, and WDT archive. If the user or group does not exist in the image, they will be added with useradd/groupadd. | `oracle:oracle` |
 | `--dryRun` | Skip Docker build execution and print the Dockerfile to stdout.  |  |
@@ -34,7 +34,7 @@ Usage: imagetool createAuxImage [OPTIONS]
 | `--httpsProxyUrl` | Proxy for the HTTPS protocol. Example: `https://myproxy:80` or `https:user:passwd@myproxy:8080`  |   |
 | `--load` | Load the Docker build result locally (default for one platform). Multiple platforms require a compatible containerd image store. Podman stores results locally without this option. |
 | `--packageManager` | Override the default package manager for the base image's operating system. Supported values: `APK`, `APTGET`, `NONE`, `YUM`, `ZYPPER`  |   |
-| `--platform` | Comma-separated target platforms: `linux/amd64`, `linux/arm64`, or both. See [multi-platform builds](../multiplatform-build). |
+| `--platform` | Comma-separated target platforms: `linux/amd64`, `linux/arm64`, or both. Accepts shorthand `amd64` and `arm64`. `Generic` is only valid for cached artifacts, not image targets. See [multi-platform builds](../multiplatform-build). |
 | `--useBuildx` | Use Docker Buildx (default: true). Set `--useBuildx=false` for plain single-platform Docker builds. Podman does not use Buildx. |
 | `--pull` | Always attempt to pull a newer version of base images during the build.  |   |
 | `--push` | Publish the image or multi-platform manifest to the registry after a successful build. Requires registry login; never enabled implicitly. |

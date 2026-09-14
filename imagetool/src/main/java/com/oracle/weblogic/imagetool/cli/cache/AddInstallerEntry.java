@@ -1,4 +1,4 @@
-// Copyright (c) 2019, 2024, Oracle and/or its affiliates.
+// Copyright (c) 2019, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.cli.cache;
@@ -6,6 +6,7 @@ package com.oracle.weblogic.imagetool.cli.cache;
 import java.io.IOException;
 
 import com.oracle.weblogic.imagetool.api.model.CommandResponse;
+import com.oracle.weblogic.imagetool.cli.PlatformConverter;
 import com.oracle.weblogic.imagetool.installer.InstallerType;
 import com.oracle.weblogic.imagetool.util.Architecture;
 import com.oracle.weblogic.imagetool.util.Utils;
@@ -82,9 +83,12 @@ public class AddInstallerEntry extends CacheAddOperation {
     private String version;
 
     @Option(
-        names = {"-a", "--architecture"},
+        names = {"--platform", "--architecture", "-a"},
+        paramLabel = "<platform>",
+        converter = PlatformConverter.class,
         required = true,
-        description = "Installer architecture. Valid values: ${COMPLETION-CANDIDATES}"
+        description = "One installer platform: linux/amd64, linux/arm64, or Generic."
+            + " Accepts architecture shorthand. --architecture and -a are compatibility aliases."
     )
     private Architecture architecture;
 

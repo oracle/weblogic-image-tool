@@ -1,4 +1,4 @@
-// Copyright (c) 2024, Oracle and/or its affiliates.
+// Copyright (c) 2024, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.cli.cache;
@@ -9,10 +9,12 @@ import java.util.Map;
 
 import com.oracle.weblogic.imagetool.api.model.CommandResponse;
 import com.oracle.weblogic.imagetool.cachestore.CacheStoreException;
+import com.oracle.weblogic.imagetool.cli.PlatformConverter;
 import com.oracle.weblogic.imagetool.installer.InstallerMetaData;
 import com.oracle.weblogic.imagetool.installer.InstallerType;
 import com.oracle.weblogic.imagetool.settings.ConfigManager;
 import com.oracle.weblogic.imagetool.util.Architecture;
+import com.oracle.weblogic.imagetool.util.Utils;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -25,11 +27,12 @@ public class DeleteInstaller extends CacheOperation {
 
     @Override
     public CommandResponse call() throws CacheStoreException {
+        if (type == null || architecture == null
+            || (Utils.isEmptyString(version) && Utils.isEmptyString(commonName))) {
+            return CommandResponse.error("IMG-0124");
+        }
         ConfigManager configManager = ConfigManager.getInstance();
         Map<String, Map<String, List<InstallerMetaData>>> data = configManager.getInstallers();
-        if (type == null || (version == null && commonName == null) || architecture == null) {
-            return CommandResponse.success("IMG-0124");
-        }
         String searchKey = commonName != null ? commonName : version;
         for (Map.Entry<String, Map<String, List<InstallerMetaData>>> entry : data.entrySet()) {
             String itemType = entry.getKey();
@@ -74,7 +77,8 @@ public class DeleteInstaller extends CacheOperation {
 
     @Option(
         names = {"-t", "--type"},
-        description = "Filter installer type.  e.g. wls, jdk, wdt."
+        description = "Filter installer type.  e.g. wls, jdk, wdt.",
+        required = true
     )
     private InstallerType type;
 
@@ -91,8 +95,12 @@ public class DeleteInstaller extends CacheOperation {
     private String version;
 
     @Option(
-        names = {"-a", "--architecture"},
-        description = "Specific architecture to delete."
+        names = {"--platform", "--architecture", "-a"},
+        paramLabel = "<platform>",
+        converter = PlatformConverter.class,
+        description = "One platform to delete: linux/amd64, linux/arm64, or Generic."
+            + " Accepts architecture shorthand. --architecture and -a are compatibility aliases.",
+        required = true
     )
     private Architecture architecture;
 

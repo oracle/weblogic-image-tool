@@ -55,17 +55,36 @@ List and set cache options
 | `help` | Display help information for the specified command.|
 
 
+### Platform selection
+
+Use `--platform` consistently with the image build and inspection commands. Cache commands also accept
+`--architecture` and `-a` as aliases. Specify this option only once; supplying multiple aliases is rejected.
+Values `amd64`/`x86_64` and `arm64`/`aarch64` are equivalent to `linux/amd64` and `linux/arm64`, respectively.
+Values are case-insensitive. Unknown platforms are rejected rather than inferred from the host machine.
+
+Adding or deleting a cache entry requires one platform, not a comma-separated list. Use `Generic` only for
+architecture-independent artifacts. It is not an image build target and does not mean all platforms.
+The `listInstallers` and `listPatches` commands accept an optional `--platform` filter; omitting it lists all platforms.
+Filtering and deletion select the exact platform, without including `Generic` as a fallback for a concrete platform.
+The existing YAML `architecture` fields are unchanged.
+
+```bash
+imagetool cache listInstallers --platform linux/arm64
+imagetool cache listPatches --platform Generic
+```
+
 ### Usage scenarios
 
 - `listInstallers`: Display the contents of the cache. Displays key value pairs of the installers and patches.
 ```bash
 Usage: imagetool cache listInstallers [--commonName=<commonName>]
-                                      [--type=<type>] [--version=<version>]
+                                      [--type=<type>] [--version=<version>] [--platform=<platform>]
 List installers
       --commonName=<commonName>
                             Filter installer by common name.
       --type=<type>         Filter installer type.  e.g. wls, jdk, wdt
       --version=<version>   Filter installer by version.
+      --platform=<platform> Filter by linux/amd64, linux/arm64, or Generic.
       --details             Show the details about the installers
 e.g.
 
@@ -123,10 +142,11 @@ WLS:
 
 ```bash
 
-Usage: imagetool cache listPatches [--patchId=<patchId>] [--version=<version>]
+Usage: imagetool cache listPatches [--patchId=<patchId>] [--version=<version>] [--platform=<platform>]
 List patches
       --patchId=<patchId>   Patch id
       --version=<version>   Patch version
+      --platform=<platform> Filter by linux/amd64, linux/arm64, or Generic.
       --details             Show details about the patches
 
 
@@ -150,7 +170,7 @@ $ imagetool.sh cache listPatches
 - `addInstaller`: Add an installer to the cache, for example, JDK.
     ```bash
   
-  Usage: imagetool cache addInstaller [--force] -a=<architecture>
+  Usage: imagetool cache addInstaller [--force] --platform=<platform>
                                       [-c=<commonName>] -p=<filePath> [-t=<type>]
                                       -v=<version>
   Add cache entry for wls, fmw, jdk or wdt installer
@@ -163,8 +183,8 @@ $ imagetool.sh cache listPatches
     -v, --version=<version>   Installer version. Ex: For WLS|FMW use 12.2.1.3.0
                                 For jdk, use 8u201. The version for WLS, FMW etc.
                                 will be used to obtain patches.
-    -a, --architecture=<architecture>
-                              Installer architecture. Valid values: arm64, amd64,
+    -a, --architecture, --platform=<platform>
+                              Installer platform. Valid values: linux/arm64, linux/amd64,
                                 Generic
     -c, --commonName=<commonName>
                               (Optional) common name. Valid values:  Alphanumeric
@@ -175,13 +195,13 @@ $ imagetool.sh cache listPatches
 
   
   
-    $ imagetool cache addInstaller --type jdk --version 8u202 --path /path/to/local/jdk.tar.gz --architecture AMD64
+    $ imagetool cache addInstaller --type jdk --version 8u202 --path /path/to/local/jdk.tar.gz --platform linux/amd64
     ```
 
 - `addPatch`: Add a patch to the cache.
     ```bash
   
-  Usage: imagetool cache addPatch [--force] -a=<architecture> [-d=<description>]
+  Usage: imagetool cache addPatch [--force] --platform=<platform> [-d=<description>]
                                   -p=<filePath> --patchId=<patchId> -v=<version>
   Add cache entry for wls|fmw patch or psu
         --force               Overwrite existing entry, if it exists
@@ -189,15 +209,15 @@ $ imagetool.sh cache listPatches
                                 /path/to/patch-or-installer.zip
         --patchId=<patchId>   Patch number. Ex: 28186730
     -v, --version=<version>   Patch version.
-    -a, --architecture=<architecture>
-                              Patch architecture. Valid values: arm64, amd64,
+    -a, --architecture, --platform=<platform>
+                              Patch platform. Valid values: linux/arm64, linux/amd64,
                                 Generic
     -d, --description=<description>
                               Patch description.
 
   
   
-    $ imagetool cache addPatch --patchId 12345678_12.2.1.3.0 --path /path/to/patch.zip --architecture AMD64
+    $ imagetool cache addPatch --patchId 12345678 --version 12.2.1.3.0 --path /path/to/patch.zip --platform linux/amd64
     ```
     **Note**:  When adding a patch to the cache store, the `patchId` should be in the following format:  `99999999_9.9.9.9.99999`  The first 8 digits is the patch ID, followed by an underscore, and then the release number to identify the patch between different patch versions.  
 
@@ -213,34 +233,40 @@ If you downloaded the release version ```12.2.1.3.190416``` of the patch, then y
 
 
 - `deleteInstaller`: Delete an installer from the cache for a given key. **Note**: This command does not delete files from the disk.
+
+  Requires `--type`, `--platform` (alias `--architecture`), and either `--version` or `--commonName`. Missing selectors return a nonzero exit status.
+
     ```bash
   
-  Usage: imagetool cache deleteInstaller [--architecture=<architecture>]
-                                         [--cn=<commonName>] [--type=<type>]
+  Usage: imagetool cache deleteInstaller --platform=<platform>
+                                         [--commonName=<commonName>] --type=<type>
                                          [--version=<version>]
   Delete a installer
-        --architecture=<architecture>
-                              Specific architecture to delete
-        --cn=<commonName>     Filter by common name. 
+    -a, --architecture, --platform=<platform>
+                              Specific platform to delete
+        --commonName=<commonName> Filter by common name.
         --type=<type>         Filter installer type.  e.g. wls, jdk, wdt
         --version=<version>   Specific version to delete
 
   
-    $ imagetool cache deleteInstaller --version 14.1.1.0.0 --architecture ARM64 
+    $ imagetool cache deleteInstaller --type wls --version 14.1.1.0.0 --platform linux/arm64
     ```
 
 - `deletePatch`: Delete a patch from the cache for a given key. **Note**: This command does not delete files from the disk.
+
+  Requires all three selectors. Missing selectors return a nonzero exit status.
+
     ```bash
-  Usage: imagetool cache deletePatch [--architecture=<architecture>]
-                                     [--patchId=<patchId>] [--version=<version>]
+  Usage: imagetool cache deletePatch --platform=<platform>
+                                     --patchId=<patchId> --version=<version>
   Delete a patch
-        --architecture=<architecture>
-                              Specific architecture to delete
+    -a, --architecture, --platform=<platform>
+                              Specific platform to delete
         --patchId=<patchId>   Bug num
         --version=<version>   Specific version to delete
 
   
-    $ imagetool cache deletePatch --patchId 12345678 --version 14.1.1.0.0 --architecture ARM64 
+    $ imagetool cache deletePatch --patchId 12345678 --version 14.1.1.0.0 --platform linux/arm64
     ```
 
 - `convert`:  Convert Imagetool version 1.x to 2.0 format.

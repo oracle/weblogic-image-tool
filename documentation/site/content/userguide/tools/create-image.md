@@ -21,7 +21,7 @@ Usage: imagetool create [OPTIONS]
 | `--tag` | **(Required)** Tag for the final build image. Example: `store/oracle/weblogic:14.1.2.0.0`  |   |
 | `--additionalBuildCommands` | Path to a file with additional build commands. For more details, see [Additional information](#--additionalbuildcommands). |
 | `--additionalBuildFiles` | Additional files that are required by your `additionalBuildCommands`.  A comma separated list of files that should be copied to the build context. See [Additional information](#--additionalbuildfiles). |
-| `--builder`, `-b` | Executable to process the Dockerfile. Use the full path of the executable if not on your path. | Defaults to `docker`, or, when set, to the value in environment variable `WLSIMG_BUILDER`. |
+| `--builder`, `-b` | Executable to process the Dockerfile. Use the full path of the executable if not on your path. Overrides environment and saved engine settings for both building and inspection. | `WLSIMG_BUILDER`, then configured `buildEngine`, then `docker`. |
 | `--buildNetwork` | Networking mode for the RUN instructions during the image build.  See `--network` for Docker `build`.  |   |
 | `--chown` | `userid:groupid` to be used for creating files within the image, such as the JDK, the FMW/WLS installs, etc.  If the user or group does not exist in the image, they will be added with useradd/groupadd.  | `oracle:oracle` |
 | `--docker` | (DEPRECATED) Path to the Docker executable. Use `--builder` instead.  |  `docker` |
@@ -42,7 +42,7 @@ Usage: imagetool create [OPTIONS]
 | `--passwordEnv` | Environment variable containing the Oracle Support password, see `--user`.  |   |
 | `--passwordFile` | Path to a file containing just the Oracle Support password, see `--user`.  |   |
 | `--patches` | Comma separated list of patch IDs. Example: `12345678,87654321`  |   |
-| `--platform` | Comma-separated target platforms: `linux/amd64`, `linux/arm64`, or both. See [multi-platform builds](../multiplatform-build). |
+| `--platform` | Comma-separated target platforms: `linux/amd64`, `linux/arm64`, or both. Accepts shorthand `amd64` and `arm64`. `Generic` is only valid for cached artifacts, not image targets. See [multi-platform builds](../multiplatform-build). |
 | `--useBuildx` | Use Docker Buildx (default: true). Set `--useBuildx=false` for plain single-platform Docker builds. Podman does not use Buildx. |
 | `--pull` | Always attempt to pull a newer version of base images during the build.  |   |
 | `--push` | Publish the image or multi-platform manifest to the registry after a successful build. Requires registry login; never enabled implicitly. |

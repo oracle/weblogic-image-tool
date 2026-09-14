@@ -1,4 +1,4 @@
-// Copyright (c) 2025, Oracle and/or its affiliates.
+// Copyright (c) 2025, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.settings;
@@ -18,6 +18,7 @@ import com.oracle.weblogic.imagetool.logging.LoggingFacade;
 import com.oracle.weblogic.imagetool.logging.LoggingFactory;
 import com.oracle.weblogic.imagetool.patch.PatchMetaData;
 import com.oracle.weblogic.imagetool.util.Architecture;
+import com.oracle.weblogic.imagetool.util.Utils;
 
 import static com.oracle.weblogic.imagetool.settings.YamlFileConstants.ARCHITECTURE;
 import static com.oracle.weblogic.imagetool.settings.YamlFileConstants.BASE_FMW_VERSION;
@@ -103,6 +104,33 @@ public class ConfigManager {
 
     public String getBuildEngine() {
         return userSettingsFile.getBuildEngine();
+    }
+
+    /**
+     * Resolve the build executable, giving explicit CLI and environment choices precedence over settings.
+     * @param explicitEngine executable supplied on the command line, or null
+     * @return build executable
+     */
+    public String resolveBuildEngine(String explicitEngine) {
+        if (!Utils.isEmptyString(explicitEngine)) {
+            return explicitEngine;
+        }
+        return Utils.getEnvironmentProperty("WLSIMG_BUILDER", () ->
+            Utils.isEmptyString(getBuildEngine()) ? "docker" : getBuildEngine());
+    }
+
+    /**
+     * Resolve the executable used for inspection, falling back to the build engine when not configured.
+     * @param explicitEngine executable supplied on the command line, or null
+     * @return container executable
+     */
+    public String resolveContainerEngine(String explicitEngine) {
+        if (!Utils.isEmptyString(explicitEngine)) {
+            return explicitEngine;
+        }
+        return Utils.getEnvironmentProperty("WLSIMG_BUILDER", () ->
+            Utils.isEmptyString(userSettingsFile.getContainerEngine())
+                ? resolveBuildEngine(null) : userSettingsFile.getContainerEngine());
     }
 
     public String getInstallerDetailsFile() {

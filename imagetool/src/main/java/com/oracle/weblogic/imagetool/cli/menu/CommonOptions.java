@@ -27,6 +27,7 @@ import com.oracle.weblogic.imagetool.builder.AbstractCommand;
 import com.oracle.weblogic.imagetool.builder.BuildCommand;
 import com.oracle.weblogic.imagetool.builder.PushCommand;
 import com.oracle.weblogic.imagetool.cli.HelpVersionProvider;
+import com.oracle.weblogic.imagetool.cli.PlatformConverter;
 import com.oracle.weblogic.imagetool.inspect.OperatingSystemProperties;
 import com.oracle.weblogic.imagetool.logging.LoggingFacade;
 import com.oracle.weblogic.imagetool.logging.LoggingFactory;
@@ -128,7 +129,8 @@ public abstract class CommonOptions {
         List<AbstractCommand> commands = new ArrayList<>();
         commands.add(build);
         if (build.isPodman() && push) {
-            commands.add(new PushCommand(buildEngine).manifest(build.getBuildPlatforms().size() > 1).tag(imageTag));
+            commands.add(new PushCommand(build.getExecutable()).manifest(build.getBuildPlatforms().size() > 1)
+                .tag(imageTag));
         }
         return commands;
     }
@@ -148,7 +150,8 @@ public abstract class CommonOptions {
         logger.entering();
 
         List<String> platforms = getBuildPlatform();
-        BuildCommand cmdBuilder = new BuildCommand(buildEngine, contextFolder)
+        BuildCommand cmdBuilder = new BuildCommand(ConfigManager.getInstance().resolveBuildEngine(buildEngine),
+            contextFolder)
             .useBuildx(useBuildx)
             .forceRm(!skipcleanup)
             .tag(imageTag)
@@ -335,7 +338,8 @@ public abstract class CommonOptions {
 
         if (!dryRun) {
             try {
-                Utils.removeIntermediateDockerImages(buildEngine, buildId());
+                Utils.removeIntermediateDockerImages(ConfigManager.getInstance().resolveBuildEngine(buildEngine),
+                    buildId());
             } catch (IOException e) {
                 logger.severe("IMG-0118", buildId());
             }
@@ -396,14 +400,7 @@ public abstract class CommonOptions {
             }
             buildPlatform.add(platform);
         }
-        for (String platform : buildPlatform) {
-            boolean valid = Architecture.AMD64.getAcceptableNames().contains(platform)
-                || Architecture.ARM64.getAcceptableNames().contains(platform);
-            if (!valid) {
-                throw new IllegalArgumentException("Unknown build platform: " + platform);
-            }
-        }
-        buildPlatform.replaceAll(value -> Utils.standardPlatform(Architecture.fromString(value).toString()));
+        buildPlatform.replaceAll(value -> new PlatformConverter.ImagePlatform().convert(value));
         return buildPlatform.stream().distinct().collect(Collectors.toList());
     }
 
@@ -441,7 +438,8 @@ public abstract class CommonOptions {
             logger.finer(props);
             return props;
         }
-        return Utils.getBaseImageProperties(buildEngine, fromImage, "/probe-env/inspect-image.sh", buildDir());
+        return Utils.getBaseImageProperties(ConfigManager.getInstance().resolveContainerEngine(buildEngine),
+            fromImage, "/probe-env/inspect-image.sh", buildDir());
     }
 
     @Option(
@@ -525,9 +523,10 @@ public abstract class CommonOptions {
         paramLabel = "<executable name>",
         description = "Executable to process the Dockerfile."
             + " Use the full path of the executable if not on your path."
-            + " Defaults to 'docker', or, when set, to the value in environment variable WLSIMG_BUILDER."
+            + " Overrides WLSIMG_BUILDER and configured engines for both build and inspection."
+            + " Default: WLSIMG_BUILDER, configured buildEngine, then docker."
     )
-    String buildEngine = Constants.BUILDER_DEFAULT;
+    String buildEngine;
 
     @Option(
         names = {"--target"},
@@ -547,8 +546,10 @@ public abstract class CommonOptions {
     @Option(
         names = {"--platform"},
         paramLabel = "<target platform>",
+        converter = PlatformConverter.ImagePlatform.class,
         split = ",",
-        description = "Target platform(s), comma-separated. Example: linux/amd64,linux/arm64"
+        description = "Target platform(s), comma-separated. Example: linux/amd64,linux/arm64."
+            + " Shorthand amd64 and arm64 is accepted. Generic is not an image target."
     )
     private List<String> buildPlatform;
 

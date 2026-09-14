@@ -1,4 +1,4 @@
-// Copyright (c) 2021, 2024, Oracle and/or its affiliates.
+// Copyright (c) 2021, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.cli.menu;
@@ -30,7 +30,6 @@ import picocli.CommandLine.Option;
 import static com.oracle.weblogic.imagetool.util.Constants.AMD64_BLD;
 import static com.oracle.weblogic.imagetool.util.Constants.ARM64_BLD;
 import static com.oracle.weblogic.imagetool.util.Constants.CTX_JDK;
-import static com.oracle.weblogic.imagetool.util.Constants.DEFAULT_JDK_VERSION;
 import static com.oracle.weblogic.imagetool.util.Constants.DEFAULT_WLS_VERSION;
 
 public class CommonCreateOptions extends CommonPatchingOptions {
@@ -168,16 +167,6 @@ public class CommonCreateOptions extends CommonPatchingOptions {
         }
     }
 
-    private String resetJDKVersion(String jdkVersion) {
-        String defaultJDKVersion = ConfigManager.getInstance().getDefaultJDKVersion();
-        if (defaultJDKVersion != null) {
-            if (DEFAULT_JDK_VERSION.equals(jdkVersion)) {
-                jdkVersion = defaultJDKVersion;
-            }
-        }
-        return jdkVersion;
-    }
-
     private String resetInstallerVersion(InstallerType installerType, String installerVersion) {
         String fixedVersion = installerVersion;
         String defaultVersion;
@@ -186,7 +175,7 @@ public class CommonCreateOptions extends CommonPatchingOptions {
             case JDK:
                 String defaultJDKVersion = ConfigManager.getInstance().getDefaultJDKVersion();
                 if (defaultJDKVersion != null) {
-                    if (DEFAULT_JDK_VERSION.equals(installerVersion)) {
+                    if (!isOptionSet("--jdkVersion")) {
                         fixedVersion = defaultJDKVersion;
                     }
                 }
@@ -194,7 +183,7 @@ public class CommonCreateOptions extends CommonPatchingOptions {
             case WLS:
                 String defaultWLSVersion = ConfigManager.getInstance().getDefaultWLSVersion();
                 if (defaultWLSVersion != null) {
-                    if (DEFAULT_WLS_VERSION.equals(installerVersion)) {
+                    if (!isOptionSet("--version")) {
                         fixedVersion = defaultWLSVersion;
                     }
                 }

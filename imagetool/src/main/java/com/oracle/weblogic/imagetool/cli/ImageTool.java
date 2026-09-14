@@ -1,4 +1,4 @@
-// Copyright (c) 2019, 2023, Oracle and/or its affiliates.
+// Copyright (c) 2019, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.cli;
@@ -79,8 +79,8 @@ public class ImageTool {
 
         int exit = cmd.execute(args);
         CommandResponse response;
-        if (exit == ExitCode.USAGE) {
-            response = new CommandResponse(ExitCode.USAGE, null);
+        if (exit != ExitCode.OK) {
+            response = new CommandResponse(exit, null);
         } else {
             CommandLine commandLine = getSubcommand(cmd);
             response = commandLine.getExecutionResult();

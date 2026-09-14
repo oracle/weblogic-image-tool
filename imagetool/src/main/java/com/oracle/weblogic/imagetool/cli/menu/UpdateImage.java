@@ -1,4 +1,4 @@
-// Copyright (c) 2019, 2022, Oracle and/or its affiliates.
+// Copyright (c) 2019, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.cli.menu;
@@ -19,6 +19,7 @@ import com.oracle.weblogic.imagetool.cachestore.OPatchFile;
 import com.oracle.weblogic.imagetool.installer.FmwInstallerType;
 import com.oracle.weblogic.imagetool.logging.LoggingFacade;
 import com.oracle.weblogic.imagetool.logging.LoggingFactory;
+import com.oracle.weblogic.imagetool.settings.ConfigManager;
 import com.oracle.weblogic.imagetool.util.Constants;
 import com.oracle.weblogic.imagetool.util.Utils;
 import com.oracle.weblogic.imagetool.wdt.WdtOperation;
@@ -51,7 +52,9 @@ public class UpdateImage extends CommonPatchingOptions implements Callable<Comma
 
             dockerfileOptions.setBaseImage(fromImage()).setWdtBase(fromImage());
 
-            Properties baseImageProperties = Utils.getBaseImageProperties(buildEngine, fromImage(),
+            Properties baseImageProperties = Utils.getBaseImageProperties(
+                ConfigManager.getInstance().resolveContainerEngine(buildEngine),
+                fromImage(),
                 "/probe-env/inspect-image-long.sh", buildDir());
 
             dockerfileOptions.setJavaHome(baseImageProperties.getProperty("javaHome", null));

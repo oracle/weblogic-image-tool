@@ -9,6 +9,18 @@ description: "Learn about advanced configuration of the Image Tool."
 The default configuration is typically adequate for common use. But, the following environment variables are provided for
 non-typical use cases when the default values are insufficient.  
 
+### Saved defaults and command-line overrides
+
+Use `imagetool config set --name buildEngine /usr/bin/podman` to select the build executable.
+The `containerEngine` setting selects the executable used for image inspection; when unset, it falls back to `buildEngine`.
+Both default to `docker` when neither is configured.
+
+An explicit `--builder` overrides both saved engine settings. Otherwise, `WLSIMG_BUILDER` takes precedence over the
+saved settings for both building and inspection.
+
+Saved `defaultWLSVersion` and `defaultJDKVersion` values apply when the corresponding `--version` and `--jdkVersion`
+options are omitted. Explicit command-line versions always take precedence, even when they equal the built-in defaults.
+
 ### Environment variables
 
 - `WLSIMG_BLDDIR` - During the build process, Image Tool creates a Docker context directory where it will create a Dockerfile and copy necessary files for the container image build. Setting this variable to another directory overrides the default of the user's home directory as the parent folder of the Docker context directory.

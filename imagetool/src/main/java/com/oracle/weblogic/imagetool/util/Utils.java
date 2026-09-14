@@ -1,4 +1,4 @@
-// Copyright (c) 2019, 2024, Oracle and/or its affiliates.
+// Copyright (c) 2019, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.util;
@@ -24,6 +24,7 @@ import java.security.NoSuchAlgorithmException;
 import java.text.MessageFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collection;
@@ -438,10 +439,27 @@ public class Utils {
      */
     public static Properties getBaseImageProperties(String builder, String dockerImage, String script,
                                                     String contextDir) throws IOException, InterruptedException {
-        logger.entering(builder, dockerImage, script, contextDir);
+        return getBaseImageProperties(builder, dockerImage, null, script, contextDir);
+    }
+
+    /**
+     * Inspect a specific platform of an image without relying on the daemon's default platform.
+     * @param builder container engine executable
+     * @param dockerImage image to inspect
+     * @param imagePlatform requested platform, or null for the engine default
+     * @param script inspection script resource
+     * @param contextDir directory for the temporary script
+     * @return image properties
+     * @throws IOException if inspection fails
+     * @throws InterruptedException if inspection is interrupted
+     */
+    public static Properties getBaseImageProperties(String builder, String dockerImage, String imagePlatform,
+                                                    String script, String contextDir)
+        throws IOException, InterruptedException {
+        logger.entering(builder, dockerImage, imagePlatform, script, contextDir);
         final String scriptToRun = "test-env.sh";
         Utils.copyResourceAsFile(script, contextDir + File.separator + scriptToRun);
-        List<String> imageEnvCmd = Utils.getDockerRunCmd(builder,
+        List<String> imageEnvCmd = Utils.getDockerRunCmd(builder, imagePlatform,
             contextDir + File.separator + scriptToRun, dockerImage);
         logger.info("IMG-0097", dockerImage);
         Properties result = Utils.runDockerCommand(imageEnvCmd);
@@ -450,15 +468,16 @@ public class Utils {
     }
 
     /**
-     * Constructs a docker command to run a script in the container with a volume mount.
+     * Constructs a container command with an inline inspection script.
      *
      * @param builder        docker/podman executable
+     * @param imagePlatform  requested platform, or null for the engine default
      * @param scriptToRun    the local script to encode and run
      * @param dockerImage    docker image tag
      * @return command
      */
-    private static List<String> getDockerRunCmd(String builder, String scriptToRun, String dockerImage)
-        throws IOException {
+    private static List<String> getDockerRunCmd(String builder, String imagePlatform, String scriptToRun,
+                                              String dockerImage) throws IOException {
 
         // We are removing the volume mount option, -v won't work in remote docker daemon and also
         // problematic if the mounted volume source is on a nfs volume as we have no idea what the docker volume
@@ -471,9 +490,16 @@ public class Utils {
         String encodedFile = Base64.getEncoder().encodeToString(fileBytes);
         String oneCommand = String.format("echo %s | base64 -d | /bin/sh", encodedFile);
         logger.finest("running command in image [" + oneCommand + "]");
-        return Stream.of(
-            builder, "run", "--rm",
-            dockerImage, "/bin/sh", "-c", oneCommand).collect(Collectors.toList());
+        List<String> command = new ArrayList<>();
+        command.add(builder);
+        command.add("run");
+        command.add("--rm");
+        if (!isEmptyString(imagePlatform)) {
+            command.add("--platform");
+            command.add(imagePlatform);
+        }
+        command.addAll(Arrays.asList(dockerImage, "/bin/sh", "-c", oneCommand));
+        return command;
     }
 
     /**

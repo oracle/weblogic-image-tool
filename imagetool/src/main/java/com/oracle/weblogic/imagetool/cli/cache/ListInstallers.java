@@ -1,18 +1,19 @@
-// Copyright (c) 2024, Oracle and/or its affiliates.
+// Copyright (c) 2024, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.cli.cache;
 
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
 import com.oracle.weblogic.imagetool.api.model.CommandResponse;
+import com.oracle.weblogic.imagetool.cli.PlatformConverter;
 import com.oracle.weblogic.imagetool.installer.InstallerMetaData;
 import com.oracle.weblogic.imagetool.installer.InstallerType;
 import com.oracle.weblogic.imagetool.settings.ConfigManager;
+import com.oracle.weblogic.imagetool.util.Architecture;
 import com.oracle.weblogic.imagetool.util.Utils;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -45,21 +46,17 @@ public class ListInstallers extends CacheOperation {
                 if (commonName == null && version != null && !version.equalsIgnoreCase(installer)) {
                     return;
                 }
-                printLine("  " + installer + ":");
-                List<InstallerMetaData> sortedList = new ArrayList<>(metaData);
-
-                if (commonName != null && version != null) {
-                    sortedList = metaData.stream()
-                        .filter(c -> c.getProductVersion().equals(version))
-                        .sorted(Comparator.comparing(InstallerMetaData::getArchitecture))
-                        .collect(Collectors.toList());
-
-                } else {
-                    sortedList = metaData.stream()
-                        .sorted(Comparator.comparing(InstallerMetaData::getArchitecture))
-                        .collect(Collectors.toList());
+                List<InstallerMetaData> sortedList = metaData.stream()
+                    .filter(meta -> commonName == null || version == null || meta.getProductVersion().equals(version))
+                    .filter(meta -> architecture == null || architecture.getAcceptableNames().stream()
+                        .anyMatch(name -> name.equalsIgnoreCase(meta.getArchitecture())))
+                    .sorted(Comparator.comparing(InstallerMetaData::getArchitecture))
+                    .collect(Collectors.toList());
+                if (sortedList.isEmpty()) {
+                    return;
                 }
 
+                printLine("  " + installer + ":");
                 printDetails(sortedList, InstallerType.fromString(itemType));
             });
 
@@ -120,6 +117,15 @@ public class ListInstallers extends CacheOperation {
         description = "Filter installer by version."
     )
     private String version;
+
+    @Option(
+        names = {"--platform", "--architecture", "-a"},
+        paramLabel = "<platform>",
+        converter = PlatformConverter.class,
+        description = "Filter by one platform: linux/amd64, linux/arm64, or Generic."
+            + " Accepts architecture shorthand. --architecture and -a are compatibility aliases."
+    )
+    private Architecture architecture;
 
     @Option(
         names = {"--details"},

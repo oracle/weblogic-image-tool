@@ -29,7 +29,7 @@ Update WebLogic Docker image with selected patches
 | `--tag` | (Required) Tag for the final build image. Example: `store/oracle/weblogic:14.1.2.0.0` |  |
 | `--additionalBuildCommands` | Path to a file with additional build commands. For more details, see [Additional information](#--additionalbuildcommands). | |
 | `--additionalBuildFiles` | Additional files that are required by your `additionalBuildCommands`.  A comma separated list of files that should be copied to the build context. See [Additional information](#--additionalbuildfiles). |  |
-| `--builder`, `-b` | Executable to process the Dockerfile. Use the full path of the executable if not on your path. | Defaults to `docker`, or, when set, to the value in environment variable `WLSIMG_BUILDER`. |
+| `--builder`, `-b` | Executable to process the Dockerfile. Use the full path of the executable if not on your path. Overrides environment and saved engine settings for both building and inspection. | `WLSIMG_BUILDER`, then configured `buildEngine`, then `docker`. |
 | `--buildNetwork` | Networking mode for the RUN instructions during the image build.  See `--network` for Docker `build`. | |
 | `--chown` | `userid:groupid` to be used for creating files and applying middleware patches within the image. The userid and groupid must already exist in the image. | Defaults to the user and group of the Oracle Home in the provided image. |
 | `--dryRun` | Skip Docker build execution and print the Dockerfile to stdout. | |
@@ -41,7 +41,7 @@ Update WebLogic Docker image with selected patches
 | `--passwordEnv` | Environment variable containing the Oracle Support password, see `--user`. |  |
 | `--passwordFile` | Path to a file containing just the Oracle Support password, see `--user`.  |  |
 | `--patches` | Comma separated list of patch IDs. Example: `12345678,87654321` |  |
-| `--platform` | Comma-separated target platforms: `linux/amd64`, `linux/arm64`, or both. See [multi-platform builds](../multiplatform-build). |
+| `--platform` | Comma-separated target platforms: `linux/amd64`, `linux/arm64`, or both. Accepts shorthand `amd64` and `arm64`. `Generic` is only valid for cached artifacts, not image targets. See [multi-platform builds](../multiplatform-build). |
 | `--useBuildx` | Use Docker Buildx (default: true). Set `--useBuildx=false` for plain single-platform Docker builds. Podman does not use Buildx. |
 | `--load` | Load the Docker result locally; multiple platforms require a compatible image store. |
 | `--push` | Publish the result to its registry after a successful build. Never implicit. |
