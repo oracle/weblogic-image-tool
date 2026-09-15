@@ -25,6 +25,13 @@ remotely or use multiple native nodes.
 
 ## Prerequisite:
 
+Use the latest stable QEMU release supported by your build environment or emulator provider.
+Verify the emulator actually used by the build worker: updating Docker, Podman, or the VM manager,
+or downloading a newer emulator helper image, may not replace an existing `binfmt_misc` registration.
+Follow your provider's update procedure only when no affected builds or workloads are running.
+A newer emulator is recommended, not a guarantee against installation or OPatch hangs; the warning above still applies.
+See [QEMU downloads](https://www.qemu.org/download/) and your emulator provider's documentation.
+
 Docker requires the Buildx plugin and a builder supporting the requested platforms. Check with
 `docker buildx inspect --bootstrap`. A `docker-container` builder can be configured separately if needed.
 Single-platform Docker builds use Buildx and `--load` by default; `--useBuildx=false` retains plain
