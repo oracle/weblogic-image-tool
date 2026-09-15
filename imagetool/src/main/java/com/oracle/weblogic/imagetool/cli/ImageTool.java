@@ -74,6 +74,7 @@ public class ImageTool {
             .setTrimQuotes(true)
             .setColorScheme(CommandLine.Help.defaultColorScheme(CommandLine.Help.Ansi.AUTO))
             .setParameterExceptionHandler(new ExceptionHandler())
+            .setExecutionStrategy(ImageTool::executeCommand)
             .setOut(out)
             .setErr(err);
 
@@ -91,6 +92,24 @@ public class ImageTool {
         }
         //Get the command line for the sub-command (if exists), and ignore the parents, like "imagetool cache listItems"
         return response;
+    }
+
+    private static int executeCommand(ParseResult parsed) {
+        CommandLine cmd = parsed.commandSpec().commandLine();
+        if (cmd.getCommand() instanceof ImageTool) {
+            // Root --version is a help flag; it must not hide misplaced product options or a missing command.
+            if (parsed.subcommand() == null && (!parsed.unmatched().isEmpty()
+                || (!parsed.isUsageHelpRequested() && !parsed.isVersionHelpRequested()))) {
+                throw new CommandLine.ParameterException(cmd,
+                    "Missing command. Specify a command such as create, update, or inspect before its options."
+                        + " Use 'imagetool <command> --help' for command-specific usage.");
+            }
+            if (!parsed.unmatched().isEmpty()) {
+                throw new CommandLine.ParameterException(cmd,
+                    "Misplaced arguments: " + parsed.unmatched() + ". Command options must follow the command.");
+            }
+        }
+        return new CommandLine.RunLast().execute(parsed);
     }
 
     /**
@@ -115,6 +134,11 @@ public class ImageTool {
             CommandLine cmd = ex.getCommandLine();
             PrintWriter writer = cmd.getErr();
 
+            if (cmd.getCommand() instanceof ImageTool && ex instanceof CommandLine.UnmatchedArgumentException
+                && args.length > 0 && args[0].startsWith("-")) {
+                writer.println("Missing command. Command-specific options must follow a command such as create,"
+                    + " update, or inspect.");
+            }
             writer.println(ex.getMessage());
             CommandLine.UnmatchedArgumentException.printSuggestions(ex, writer);
 

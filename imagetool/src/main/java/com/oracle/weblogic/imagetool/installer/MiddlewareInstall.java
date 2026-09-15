@@ -69,9 +69,6 @@ public class MiddlewareInstall {
                 Architecture arch = Architecture.fromString(platform);
                 pkg.type = installerType;
                 InstallerMetaData metaData = resolveInstallers(type, version, arch, commonName).get(installerType);
-                if ("12.2.1.4.0".equals(metaData.getProductVersion())) {
-                    logger.warning("IMG-0146");
-                }
                 pkg.installer = new CachedFile(installerType, metaData.getProductVersion(), arch, commonName);
                 pkg.installerPath = Paths.get(metaData.getLocation());
                 pkg.installerFilename = pkg.installerPath.getFileName().toString();

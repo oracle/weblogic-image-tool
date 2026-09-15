@@ -136,6 +136,12 @@ public abstract class CommonOptions {
     }
 
     void runImageBuild(String dockerfile) throws IOException, InterruptedException {
+        // The selected builder may be remote or have native nodes for multiple architectures.
+        // Give conditional guidance instead of inferring emulation from the CLI host architecture.
+        if (dockerfileOptions != null && (dockerfileOptions.installMiddleware()
+            || dockerfileOptions.isPatchingEnabled() || dockerfileOptions.isOpatchPatchingEnabled())) {
+            logger.warning("IMG-0146");
+        }
         for (AbstractCommand command : getBuildCommands(buildDir())) {
             runDockerCommand(dockerfile, command);
         }

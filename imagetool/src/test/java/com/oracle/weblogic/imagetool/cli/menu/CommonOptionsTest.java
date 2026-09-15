@@ -1,4 +1,4 @@
-// Copyright (c) 2020, 2024, Oracle and/or its affiliates.
+// Copyright (c) 2020, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.cli.menu;
@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -24,6 +25,8 @@ import com.oracle.weblogic.imagetool.logging.LoggingFactory;
 import com.oracle.weblogic.imagetool.test.annotations.ReduceTestLogging;
 import com.oracle.weblogic.imagetool.util.DockerfileOptions;
 import com.oracle.weblogic.imagetool.util.TestSetup;
+import com.oracle.weblogic.imagetool.util.UnitTestLogHandler;
+import com.oracle.weblogic.imagetool.util.Utils;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -136,6 +139,68 @@ class CommonOptionsTest {
         assertThrows(IOException.class, () -> image.runImageBuild("FROM scratch"));
         assertEquals(1, attempted.size());
         assertTrue(attempted.get(0).startsWith("podman build "));
+    }
+
+    @Test
+    void emulationWarningCoversInstallationAndPatchOnlyBuilds(@TempDir Path tempDir) throws Exception {
+        LoggingFacade logger = LoggingFactory.getLogger(CommonOptions.class);
+        Level originalLevel = logger.getLevel();
+        UnitTestLogHandler handler = new UnitTestLogHandler();
+        Logger root = Logger.getLogger("");
+        root.addHandler(handler);
+        logger.setLevel(Level.WARNING);
+        try {
+            for (String builder : Arrays.asList("docker", "podman")) {
+                for (String operation : Arrays.asList("install", "patch", "opatch", "none")) {
+                    CommonOptions image;
+                    if ("install".equals(operation)) {
+                        image = new CreateImage() {
+                            @Override
+                            void runDockerCommand(String dockerfile, AbstractCommand command) {
+                                // Verify warning behavior without executing a container builder.
+                            }
+                        };
+                    } else {
+                        image = new UpdateImage() {
+                            @Override
+                            void runDockerCommand(String dockerfile, AbstractCommand command) {
+                                // A patch-only update must receive the same guidance as installation.
+                            }
+                        };
+                    }
+                    new CommandLine(image).parseArgs("--tag", "test:warning", "--builder", builder,
+                        "--platform", "linux/amd64,linux/arm64", "--push", "--dryRun");
+                    image.setBuildDirectory(tempDir.toString());
+                    image.dockerfileOptions = new DockerfileOptions("warning-test");
+                    if (!"install".equals(operation)) {
+                        image.dockerfileOptions.disableMiddlewareInstall("/u01/oracle");
+                    }
+                    if ("patch".equals(operation)) {
+                        image.dockerfileOptions.setPatchingEnabled();
+                    } else if ("opatch".equals(operation)) {
+                        image.dockerfileOptions.setOPatchPatchingEnabled();
+                    }
+                    handler.clear();
+                    image.runImageBuild("FROM scratch");
+                    assertEquals("none".equals(operation) ? 0L : 1L, handler.getRecords().stream()
+                        .filter(record -> "IMG-0146".equals(record.getMessage())
+                            && Level.WARNING.equals(record.getLevel())).count(), builder + ": " + operation);
+                }
+            }
+        } finally {
+            root.removeHandler(handler);
+            logger.setLevel(originalLevel);
+        }
+    }
+
+    @Test
+    void emulationWarningIsConditionalAndVersionIndependent() {
+        String warning = Utils.getMessage("IMG-0146");
+        assertTrue(warning.startsWith("If the target architecture is emulated"));
+        assertTrue(warning.contains("middleware installation or OPatch operations"));
+        assertTrue(warning.contains("not version-specific"));
+        assertTrue(warning.contains("native builder"));
+        assertTrue(warning.contains("root cause is unconfirmed"));
     }
 
     @Test

@@ -18,6 +18,9 @@ command to update the existing container images created with the Image Tool.  Fo
 
 The required options for the `update` command are marked.
 
+Under cross-architecture emulation, OPatch operations may hang intermittently even if the base image
+built successfully. This limitation is not version-specific. See [multi-platform build limitations](../multiplatform-build).
+
 ```
 Usage: imagetool update [OPTIONS]
 Update WebLogic Docker image with selected patches

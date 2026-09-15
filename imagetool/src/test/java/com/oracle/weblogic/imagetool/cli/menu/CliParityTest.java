@@ -183,6 +183,49 @@ class CliParityTest {
     }
 
     @Test
+    void missingCommandCannotBeMistakenForToolVersionRequest() {
+        StringWriter output = new StringWriter();
+        StringWriter error = new StringWriter();
+        int status = ImageTool.run(ImageTool.class, new PrintWriter(output), new PrintWriter(error),
+            "--image", "test:image", "--version", "14.1.2.0.0", "--jdkVersion", "21.0.8",
+            "--platform", "linux/arm64,linux/amd64", "--push").getStatus();
+        assertEquals(2, status, output.toString() + error);
+        assertTrue(error.toString().contains("Missing command"), error.toString());
+        assertTrue(error.toString().contains("Usage: imagetool"), error.toString());
+        assertTrue(error.toString().contains("create"), error.toString());
+        assertEquals("", output.toString());
+    }
+
+    @Test
+    void standaloneRootHelpAndVersionStillSucceed() {
+        for (String option : Arrays.asList("--help", "-h", "--version", "-V")) {
+            StringWriter output = new StringWriter();
+            StringWriter error = new StringWriter();
+            assertEquals(0, ImageTool.run(ImageTool.class, new PrintWriter(output), new PrintWriter(error),
+                option).getStatus());
+            assertTrue(output.toString().contains(option.equals("--help") || option.equals("-h")
+                ? "Usage: imagetool" : "imagetool:"), output.toString());
+            assertEquals("", error.toString());
+        }
+    }
+
+    @Test
+    void rootHelpCannotHideMisplacedCommandOptions() {
+        for (String[] args : Arrays.asList(
+            new String[] {"--version", "14.1.2.0.0"},
+            new String[] {"--help", "--image", "test:image"},
+            new String[] {"--version", "14.1.2.0.0", "create", "--help"},
+            new String[] {"--version=14.1.2.0.0"},
+            new String[] {"--image", "test:image"},
+            new String[] {})) {
+            StringWriter error = new StringWriter();
+            assertEquals(2, ImageTool.run(ImageTool.class, new PrintWriter(new StringWriter()),
+                new PrintWriter(error), args).getStatus(), Arrays.toString(args));
+            assertTrue(error.toString().contains("Usage: imagetool"), error.toString());
+        }
+    }
+
+    @Test
     void inspectUsesConfiguredEngineAndRestoredOptions() throws Exception {
         checkInspect(false);
     }

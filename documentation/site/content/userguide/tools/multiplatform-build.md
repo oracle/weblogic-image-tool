@@ -10,12 +10,18 @@ Image Tool can build `linux/amd64` and `linux/arm64` images from one host using 
 non-native architecture. Docker uses Buildx; Podman 5.0 or later uses its native multi-platform build
 and manifest support. Image Tool does not create or configure builders or install emulators automatically.
 
-**Known limitation:** OUI 12.2.1.4.0 can hang during installation under cross-architecture emulation,
-with Docker or Podman and in either direction. Native builds have worked on both architectures.
-The 14.1.2.0.0/JDK 21 combination has also completed under emulation, but this does not guarantee every
-other version or environment. Builds of 12.2.1.4.0 remain allowed with a warning; use a native builder
-for that version if installation hangs. The existing Java process-launch option is retained, not a fix
-for this limitation.
+**Known limitation:** Cross-architecture emulation can intermittently hang during middleware
+installation or OPatch operations, including patch application. Treat this as a general emulation
+limitation, not one restricted to a particular middleware, JDK, or OPatch version. It can affect
+Docker and Podman, in either architecture direction, including patching an existing image.
+An unpatched build or a previous successful patched build does not guarantee that a later run will complete.
+The root cause remains unconfirmed; the existing Java process-launch option is not a confirmed fix.
+If affected, build and patch on native builders matching each target architecture, then publish the
+images together in a multi-platform manifest.
+
+Image Tool emits conditional guidance for builds that install middleware or perform OPatch operations,
+including dry runs. This warning does not mean emulation was detected: the selected builder may run
+remotely or use multiple native nodes.
 
 ## Prerequisite:
 
@@ -158,33 +164,33 @@ $ docker manifest push myrepo/wls14110:20250111
 
 ## Known Problems.
 
-1. The 12.2.1.4.0 OUI installer can hang under cross-architecture emulation, for example when an
-`AMD64` host builds an `ARM64` image. It may stop progressing during `Copying Files`:
+1. Middleware installation or OPatch operations may stop progressing under cross-architecture
+emulation. This can occur during file copying, extraction, or patch application. The behavior is
+intermittent and is not documented as version-specific.
 
-```
-#31 14.93 Setting ORACLE_HOME...
-#31 20.06 Copyright (c) 1996, 2021, Oracle and/or its affiliates. All rights reserved.
-#31 20.07 Reading response file..
-#31 20.17 Skipping Software Updates
-#31 20.18 Validations are disabled for this session.
-#31 20.18 Verifying data
-#31 30.47 Copying Files
-#31 52.05 Percent Complete : 10
-#31 56.19 Percent Complete : 20
+Inspect the machine that actually executes the build. With Colima, that is the Linux VM, not the
+macOS host. QEMU user-mode emulation runs foreign-architecture applications using the Linux kernel;
+it is not another full virtual machine. Running emulation inside a VM adds environmental factors,
+but neither virtualization nor a particular VM product has been established as the cause.
+See [QEMU user-mode emulation](https://www.qemu.org/docs/master/user/main.html).
 
-```
+Before cancelling a suspected hang, collect:
 
-If you run the command `ps axww | grep qemu` on the build machine, you will find duplicate java processes similar to this
+- The last build step and the relevant OUI or OPatch logs.
+- Process IDs, parent-child relationships, states, elapsed time, and CPU and I/O changes across samples
+  on the build machine. Quiet console output alone is not evidence of a hang.
+- Builder, QEMU, kernel, JDK, and OPatch versions, host and target architectures, available memory,
+  swap and disk space, and whether the build used cached layers.
 
-```
-1807143 ?        Sl     2:01 /usr/bin/qemu-aarch64-static  /u01/jdk/bin/java -cp /tmp/OraInstall2025-02-07_01-38-49PM/oui/mw/common/framework/jlib/engine-nextgen.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oui/mw/common/framework/jlib/message.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oui/mw/common/framework/jlib/oneclick.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/modules/oracle.dms/dms.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/modules/oracle.odl/ojdl.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/modules/oracle.odl/ojdl2.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/modules/oracle.odl/ojdl-log4j.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/modules/oracle.bali.jewt/jewt4.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/modules/oracle.bali.jewt/olaf2.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/jlib/wizardCommonResources.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/modules/oracle.bali.share/share.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/modules/oracle.help/oracle_ice.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/modules/oracle.help/ohj.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/modules/oracle.help/help-share.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oui/modules/installer-launch.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oui/modules/xml.jar -mx512m -Doracle.installer.appendjre=true -Djava.io.tmpdir=/tmp -Doracle.installer.jre_loc=/u01/jdk -Doracle.installer.custom_inventory=/u01/oracle/oraInventory -Doracle.cie.logging.useodl=true -Doracle.installer.startup_location=/tmp/orcl4209283845595543233.tmp/Disk1/install/linux64 -Doracle.installer.nlsEnabled=true -Doracle.installer.bootstrap=true -Doracle.installer.paramFile=/tmp/orcl4209283845595543233.tmp/Disk1/install/linux64/oraparam.ini -Doracle.installer.oui_loc=/tmp/OraInstall2025-02-07_01-38-49PM/oui -Doracle.installer.launch_loc=/ -Doracle.installer.unixVersion=6.8.0-39-generic -Doracle.installer.scratchPath=/tmp/OraInstall2025-02-07_01-38-49PM -Doracle.installer.extjre=true -Doracle.installer.timestamp=2025-02-07_01-38-49PM -Doracle.installer.operation=install -DisNextGen=true -Doracle.installer.prereqConfigLoc=/tmp/OraInstall2025-02-07_01-38-49PM/oui/mw/wls/prereq -Doracle.installer.library_loc=/tmp/OraInstall2025-02-07_01-38-49PM/oui/lib/linux64 -Doracle.installer.logPath=/tmp/OraInstall2025-02-07_01-38-49PM oracle.sysman.oio.oioc.OiocOneClickInstaller -scratchPath /tmp/OraInstall2025-02-07_01-38-49PM -sourceType network -timestamp 2025-02-07_01-38-49PM -paramFile /tmp/orcl4209283845595543233.tmp/Disk1/install/linux64/oraparam.ini -silent ORACLE_HOME=/u01/oracle -responseFile /tmp/imagetool/wls/linux/amd64/wls.rsp -invPtrLoc /u01/oracle/oraInst.loc -ignoreSysPrereqs -force -novalidation -nocleanUpOnExit
-1809542 ?        Sl     0:00 /usr/bin/qemu-aarch64-static  /u01/jdk/bin/java -cp /tmp/OraInstall2025-02-07_01-38-49PM/oui/mw/common/framework/jlib/engine-nextgen.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oui/mw/common/framework/jlib/message.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oui/mw/common/framework/jlib/oneclick.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/modules/oracle.dms/dms.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/modules/oracle.odl/ojdl.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/modules/oracle.odl/ojdl2.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/modules/oracle.odl/ojdl-log4j.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/modules/oracle.bali.jewt/jewt4.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/modules/oracle.bali.jewt/olaf2.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/jlib/wizardCommonResources.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/modules/oracle.bali.share/share.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/modules/oracle.help/oracle_ice.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/modules/oracle.help/ohj.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oracle_common/modules/oracle.help/help-share.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oui/modules/installer-launch.jar:/tmp/OraInstall2025-02-07_01-38-49PM/oui/modules/xml.jar -mx512m -Doracle.installer.appendjre=true -Djava.io.tmpdir=/tmp -Doracle.installer.jre_loc=/u01/jdk -Doracle.installer.custom_inventory=/u01/oracle/oraInventory -Doracle.cie.logging.useodl=true -Doracle.installer.startup_location=/tmp/orcl4209283845595543233.tmp/Disk1/install/linux64 -Doracle.installer.nlsEnabled=true -Doracle.installer.bootstrap=true -Doracle.installer.paramFile=/tmp/orcl4209283845595543233.tmp/Disk1/install/linux64/oraparam.ini -Doracle.installer.oui_loc=/tmp/OraInstall2025-02-07_01-38-49PM/oui -Doracle.installer.launch_loc=/ -Doracle.installer.unixVersion=6.8.0-39-generic -Doracle.installer.scratchPath=/tmp/OraInstall2025-02-07_01-38-49PM -Doracle.installer.extjre=true -Doracle.installer.timestamp=2025-02-07_01-38-49PM -Doracle.installer.operation=install -DisNextGen=true -Doracle.installer.prereqConfigLoc=/tmp/OraInstall2025-02-07_01-38-49PM/oui/mw/wls/prereq -Doracle.installer.library_loc=/tmp/OraInstall2025-02-07_01-38-49PM/oui/lib/linux64 -Doracle.installer.logPath=/tmp/OraInstall2025-02-07_01-38-49PM oracle.sysman.oio.oioc.OiocOneClickInstaller -scratchPath /tmp/OraInstall2025-02-07_01-38-49PM -sourceType network -timestamp 2025-02-07_01-38-49PM -paramFile /tmp/orcl4209283845595543233.tmp/Disk1/install/linux64/oraparam.ini -silent ORACLE_HOME=/u01/oracle -responseFile /tmp/imagetool/wls/linux/amd64/wls.rsp -invPtrLoc /u01/oracle/oraInst.loc -ignoreSysPrereqs -force -novalidation -nocleanUpOnExit
-```
+Similar Java command lines can occur during normal subprocess creation. They are not sufficient
+evidence that a child process is stuck. In some experiments, terminating a child allowed progress
+to resume, but this is not a reliable workaround and can leave installation or patching incomplete.
+Do not automatically kill processes based on duplicate command lines or elapsed time alone.
 
-In the original experiment, terminating the last duplicate process allowed the build to continue.
-That observation is not a reliable workaround or proof of a QEMU defect. Killing an installer subprocess
-can leave an incomplete installation. Prefer native builds on each respective platform while the suspected
-OUI subprocess race remains unresolved.
+Successful retries after restarting the environment or clearing caches do not establish either
+action as a fix. Prefer native installation and patching on each target architecture if affected;
+a native builder can itself be a VM, provided the target architecture is executed without
+cross-architecture emulation.
 
 
 2. You may encounter `SELinux` security issue, usually it appears some build commands failed.  You can check for errors in `/var/log/messages` and search for
