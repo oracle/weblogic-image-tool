@@ -169,6 +169,10 @@ class ITImagetool {
         // verify that all the prerequisites are set and exist
 
         validateEnvironmentSettings();
+
+        // Keep Buildx enabled, but use this daemon's image store for dependent create/update tests.
+        logger.info("Integration test Buildx builder: {0} (docker driver, local images)",
+            Runner.useLocalImageBuilder());
         // clean up Docker instances leftover from a previous run
         String baseDir = System.getProperty(CACHE_DIR_ENV);
 
@@ -686,7 +690,7 @@ class ITImagetool {
 
         try (PrintWriter out = getTestMethodWriter(testInfo)) {
             CommandResult result = Runner.run(command, out, logger);
-            assertEquals(0, result.exitValue(), "for command: " + command);
+            assertEquals(0, result.exitValue(), "for command: " + command + "\n" + result.stdout());
 
             // verify the docker image is created
             assertTrue(imageExists(tagName), "Image was not created: " + tagName);
@@ -748,8 +752,8 @@ class ITImagetool {
             CommandResult result = Runner.run(command, out, logger);
             assertEquals(1, result.exitValue(), "for command: " + command);
             String errorMessage = Utils.getMessage("IMG-0145", InstallerType.WLS.toString(),
-                PLATFORM_AMD64, "NOSUCHTHING");
-            assertTrue(result.stdout().contains(errorMessage));
+                AMD64, "NOSUCHTHING");
+            assertTrue(result.stdout().contains(errorMessage), "Expected: " + errorMessage + "\n" + result.stdout());
         }
     }
 

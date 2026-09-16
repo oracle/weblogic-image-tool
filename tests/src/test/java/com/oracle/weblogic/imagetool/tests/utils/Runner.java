@@ -1,4 +1,4 @@
-// Copyright (c) 2019, 2021, Oracle and/or its affiliates.
+// Copyright (c) 2019, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.tests.utils;
@@ -17,6 +17,47 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  * Class for executing shell commands from java.
  */
 public class Runner {
+    private static String localImageBuilder;
+
+    /**
+     * Select the Docker-driver builder associated with the current Docker context for this test JVM.
+     * Dependent builds must see images loaded into the same daemon used by docker run and inspect.
+     * This does not change the user's selected Buildx builder or Docker context.
+     * @return the builder name selected for child processes
+     * @throws IOException if Docker cannot identify a suitable builder
+     * @throws InterruptedException if the command is interrupted
+     */
+    public static String useLocalImageBuilder() throws IOException, InterruptedException {
+        localImageBuilder = findLocalImageBuilder(Runner::run);
+        return localImageBuilder;
+    }
+
+    @FunctionalInterface
+    interface CommandExecutor {
+        CommandResult execute(String command) throws IOException, InterruptedException;
+    }
+
+    static String findLocalImageBuilder(CommandExecutor executor) throws IOException, InterruptedException {
+        CommandResult context = executor.execute("docker context show");
+        if (context.exitValue() != 0 || context.stdout().trim().isEmpty()) {
+            throw new IOException("Cannot determine Docker context for integration tests: " + context.stdout());
+        }
+        String builder = context.stdout().trim();
+        String quotedBuilder = "'" + builder.replace("'", "'\"'\"'") + "'";
+        CommandResult inspection = executor.execute("docker buildx inspect " + quotedBuilder);
+        boolean dockerDriver = inspection.stdout().lines().anyMatch(line -> line.trim().matches("Driver:\\s+docker"));
+        if (inspection.exitValue() != 0 || !dockerDriver) {
+            throw new IOException("Integration tests require the docker-driver builder for context " + builder
+                + " so dependent builds can access local images. Builder inspection returned: " + inspection.stdout());
+        }
+        return builder;
+    }
+
+    static void applyBuilderEnvironment(Map<String, String> environment, String builder) {
+        if (builder != null) {
+            environment.put("BUILDX_BUILDER", builder);
+        }
+    }
 
     /**
      * Before running the shell command, log the command to be executed to both the PrintWriter and the Logger.
@@ -65,6 +106,7 @@ public class Runner {
             Map<String,String> processEnv = pb.environment();
             processEnv.put("WLSIMG_BLDDIR", System.getProperty("WLSIMG_BLDDIR"));
             processEnv.put("WLSIMG_CACHEDIR", System.getProperty("WLSIMG_CACHEDIR"));
+            applyBuilderEnvironment(processEnv, localImageBuilder);
 
             p = pb.start();
 
@@ -72,7 +114,7 @@ public class Runner {
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream(), UTF_8))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
-                    processOut.append(line);
+                    processOut.append(line).append('\n');
                     output.println(line);
                 }
             }
