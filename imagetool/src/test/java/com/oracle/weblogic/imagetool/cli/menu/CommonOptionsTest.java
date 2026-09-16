@@ -346,57 +346,6 @@ class CommonOptionsTest {
     }
 
     /**
-     * Test resolving options in a list of input files.
-     *
-     * @throws Exception if in error or IOException
-     */
-    @Test
-    void testResolveOptions() throws Exception {
-        final String IMG_NAME = "mydomain:latest";
-        final String DOMAIN_HOME = "/u01/domains/xxxx";
-        final String DOMAIN_SOURCE = "PersistentVolume";
-
-        WdtFullOptions wdtOptions = new WdtFullOptions();
-
-        // accessing private fields normally set by the command line
-        Field resourceTemplatesField = WdtFullOptions.class.getDeclaredField("resourceTemplates");
-        resourceTemplatesField.setAccessible(true);
-        List<Path> resolveFiles =
-            Arrays.asList(new File("target/test-classes/templates/resolver.yml").toPath(),
-                new File("target/test-classes/templates/verrazzano.yml").toPath());
-        resourceTemplatesField.set(wdtOptions, resolveFiles);
-
-        Field imageTagField = WdtFullOptions.class.getDeclaredField("wdtDomainHome");
-        imageTagField.setAccessible(true);
-        imageTagField.set(wdtOptions, DOMAIN_HOME);
-
-        wdtOptions.handleResourceTemplates(IMG_NAME);
-
-        List<String> linesRead =
-            Files.readAllLines(new File("target/test-classes/templates/resolver.yml").toPath());
-        assertEquals(3, linesRead.size(), "Number of lines read from the file was unexpected");
-        for (String line : linesRead) {
-            String[] linePart = line.split(" ");
-            if (linePart.length != 2) {
-                fail("Resolving template file, resolver.yml, failed to resolve line: " + line);
-            }
-            switch (linePart[0]) {
-                case "domainHome:":
-                    assertEquals(DOMAIN_HOME, linePart[1], "Invalid domain home value: " + line);
-                    break;
-                case "image:":
-                    assertEquals(IMG_NAME, linePart[1], "Invalid image name value: " + line);
-                    break;
-                case "domainHomeSourceType:":
-                    assertEquals(DOMAIN_SOURCE, linePart[1], "Invalid domain home source type: " + line);
-                    break;
-                default:
-                    fail("Unexpected line in resolver.yml: " + line);
-            }
-        }
-    }
-
-    /**
      * isChownSet() true if the user provided a user:group on the CLI.
      */
     @Test

@@ -1,4 +1,4 @@
-// Copyright (c) 2020, 2024, Oracle and/or its affiliates.
+// Copyright (c) 2020, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.aru;
@@ -19,12 +19,37 @@ import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @ReduceTestLogging(loggerClass = AruUtil.class)
 @Tag("unit")
 class AruUtilTest {
+    @Test
+    void credentialCheckFailsClosedOnHttpFailure() {
+        AruHttpHelper helper = new AruHttpHelper("user", "password") {
+            @Override
+            AruHttpHelper execSearch(String url) throws IOException {
+                throw new IOException("too many authentication attempts");
+            }
+        };
+        assertFalse(new AruUtil().checkCredentials(helper));
+    }
+
+    @Test
+    void credentialCheckRequiresSuccessfulSearch() {
+        AruHttpHelper helper = new AruHttpHelper("user", "password") {
+            @Override
+            AruHttpHelper execSearch(String url) {
+                return this;
+            }
+        };
+        assertTrue(new AruUtil().checkCredentials(helper));
+        assertFalse(new AruUtil().checkCredentials(null, "password"));
+        assertFalse(new AruUtil().checkCredentials("user", ""));
+    }
+
     @BeforeAll
     static void setUp() throws NoSuchFieldException, IllegalAccessException {
         // insert test class into AruUtil to intercept REST calls to ARU

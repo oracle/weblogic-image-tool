@@ -90,7 +90,6 @@
                         <WLSIMG_BLDDIR>${project.build.directory}/blddir</WLSIMG_BLDDIR>
                         <WLSIMG_CACHEDIR>${project.build.directory}/cachedir</WLSIMG_CACHEDIR>
                         <STAGING_DIR>${test.staging.dir}</STAGING_DIR>
-                        <DB_IMAGE>${test.db.image}</DB_IMAGE>
                         <JRE_IMAGE>${test.java.image}</JRE_IMAGE>
                     </systemPropertyVariables>
                 </configuration>

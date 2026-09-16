@@ -22,10 +22,7 @@ import com.oracle.weblogic.imagetool.logging.LoggingFactory;
 import com.oracle.weblogic.imagetool.settings.ConfigManager;
 import com.oracle.weblogic.imagetool.util.Constants;
 import com.oracle.weblogic.imagetool.util.Utils;
-import com.oracle.weblogic.imagetool.wdt.WdtOperation;
-import picocli.CommandLine.ArgGroup;
 import picocli.CommandLine.Command;
-import picocli.CommandLine.Option;
 
 
 @Command(
@@ -50,7 +47,7 @@ public class UpdateImage extends CommonPatchingOptions implements Callable<Comma
                 return CommandResponse.error("IMG-0100");
             }
 
-            dockerfileOptions.setBaseImage(fromImage()).setWdtBase(fromImage());
+            dockerfileOptions.setBaseImage(fromImage());
 
             Properties baseImageProperties = Utils.getBaseImageProperties(
                 ConfigManager.getInstance().resolveContainerEngine(buildEngine),
@@ -64,13 +61,6 @@ public class UpdateImage extends CommonPatchingOptions implements Callable<Comma
                 return CommandResponse.error("IMG-0072", fromImage());
             }
             dockerfileOptions.setOracleHome(oracleHome);
-
-            if (wdtOptions.userProvidedFiles() && !wdtOptions.modelOnly()) {
-                String domainHome = baseImageProperties.getProperty("domainHome", null);
-                if (domainHome == null && wdtOperation == WdtOperation.UPDATE) {
-                    return CommandResponse.error("IMG-0071", fromImage());
-                }
-            }
 
             installerVersion = baseImageProperties.getProperty("wlsVersion", Constants.DEFAULT_WLS_VERSION);
 
@@ -138,14 +128,6 @@ public class UpdateImage extends CommonPatchingOptions implements Callable<Comma
                 }
             }
 
-            // build wdt args if user passes --wdtModelPath
-            wdtOptions.handleWdtArgs(dockerfileOptions, buildDir());
-            dockerfileOptions.setWdtCommand(wdtOperation);
-            if (dockerfileOptions.runRcu()
-                && (wdtOperation == WdtOperation.UPDATE || wdtOperation == WdtOperation.DEPLOY)) {
-                return CommandResponse.error("IMG-0055");
-            }
-
             setImageInstallerType(baseImageProperties.getProperty("oracleInstalledProducts"));
             if (imageInstallerType == null && applyingRecommendedPatches()) {
                 // This error occurred with the 12.2.1.4 quick slim image because registry.xml was missing data
@@ -160,9 +142,6 @@ public class UpdateImage extends CommonPatchingOptions implements Callable<Comma
                 "Update_Image.mustache", dockerfileOptions, dryRun);
 
             runImageBuild(dockerfile);
-            if (!dryRun) {
-                wdtOptions.handleResourceTemplates(imageTag());
-            }
         } catch (Exception ex) {
             logger.throwing(ex);
             return CommandResponse.error(ex.getMessage());
@@ -202,13 +181,4 @@ public class UpdateImage extends CommonPatchingOptions implements Callable<Comma
 
     private String installerVersion;
 
-    @Option(
-        names = {"--wdtOperation"},
-        description = "Create a new domain, or update an existing domain.  Default: ${DEFAULT-VALUE}. "
-            + "Supported values: ${COMPLETION-CANDIDATES}"
-    )
-    private WdtOperation wdtOperation = WdtOperation.UPDATE;
-
-    @ArgGroup(exclusive = false, heading = "WDT Options%n")
-    private final WdtFullOptions wdtOptions = new WdtFullOptions();
 }

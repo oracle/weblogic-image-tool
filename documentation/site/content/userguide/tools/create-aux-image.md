@@ -82,7 +82,7 @@ provided in `--additionalBuildCommands` should look like
 Because Image Tool uses multi-stage
 builds, it is important to place the build command (like `COPY`) in the appropriate section of the `Dockerfile` based
 on when the build needs access to the file.  For example, if the file is needed in the final image and not for
-installation or domain creation steps, use the `final-build-commands` section so that the `COPY` command occurs in the
+WDT extraction steps, use the `final-build-commands` section so that the `COPY` command occurs in the
 final stage of the image build.
 
 #### Using OpenShift

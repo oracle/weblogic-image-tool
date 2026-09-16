@@ -63,10 +63,35 @@ class InstallerTest {
             "OAM product list is incorrect or out of order");
 
         AruProduct[] list5 = {AruProduct.OHS, AruProduct.OAM_WG, AruProduct.WLS, AruProduct.JDBC,
-            AruProduct.FMWPLAT, AruProduct.OSS, AruProduct.FIT, AruProduct.FMW, AruProduct.JRF,
-            AruProduct.FMW_GLCM};
+            AruProduct.FMWPLAT, AruProduct.OSS, AruProduct.FIT, AruProduct.FMW, AruProduct.JRF};
         assertEquals(Utils.toSet(list5), FmwInstallerType.OHS.products(),
             "OHS product list is incorrect or out of order");
+    }
+
+    @Test
+    void idmComponentsAreIncludedInEachIdmStack() {
+        assertEquals(Utils.toSet(AruProduct.IDM, AruProduct.IMS, AruProduct.OAM, AruProduct.OAM_WG),
+            FmwInstallerType.IDM_WLS.products());
+        assertEquals(Utils.toSet(FmwInstallerType.FMW.products(), AruProduct.IDM, AruProduct.IMS,
+            AruProduct.OAM, AruProduct.OAM_WG), FmwInstallerType.IDM.products());
+        assertEquals(Utils.toSet(FmwInstallerType.IDM.products(), AruProduct.SOA, AruProduct.OSB),
+            FmwInstallerType.OIG.products());
+        assertEquals(Arrays.asList(InstallerType.FMW, InstallerType.IDM),
+            FmwInstallerType.IDM.installerList("12.2.1.4.0"));
+    }
+
+    @Test
+    void umsVersionMappingIsLimitedToApplicableStacksAndRelease() {
+        for (FmwInstallerType type : FmwInstallerType.values()) {
+            for (AruProduct product : type.products()) {
+                assertEquals(product == AruProduct.UMS ? "12.2.1.3.0" : "12.2.1.4.0",
+                    type.productVersion(product, "12.2.1.4.0"), type + ": " + product);
+                assertEquals("14.1.2.0.0", type.productVersion(product, "14.1.2.0.0"));
+            }
+        }
+        assertEquals("12.2.1.4.0", FmwInstallerType.WLS.productVersion(AruProduct.UMS, "12.2.1.4.0"));
+        assertTrue(FmwInstallerType.WLS.products().contains(AruProduct.FMW_GLCM));
+        assertFalse(FmwInstallerType.OHS.products().contains(AruProduct.FMW_GLCM));
     }
 
     @Test

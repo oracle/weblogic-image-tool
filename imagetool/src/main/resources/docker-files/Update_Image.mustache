@@ -2,10 +2,6 @@
 # Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 #
 
-{{#isWdtEnabled}}
-    {{> run-wdt }}
-{{/isWdtEnabled}}
-
 FROM {{baseImage}} AS final_build
 {{#buildArgs}}ARG {{{.}}}
 {{/buildArgs}}
@@ -15,24 +11,11 @@ USER root
 
 ENV OPATCH_NO_FUSER=true
 
-{{#isWdtEnabled}}
-ENV DOMAIN_HOME={{{domain_home}}} \
-    WDT_HOME={{{wdt_home}}} \
-    {{#modelOnly}}
-        WDT_MODEL_HOME={{{wdt_model_home}}} \
-    {{/modelOnly}}
-    PATH=${PATH}:{{{domain_home}}}/bin
-{{/isWdtEnabled}}
-
 LABEL com.oracle.weblogic.imagetool.buildid="{{buildId}}"
 
 USER {{userid}}
 
 {{> fmw-patching}}
-
-{{#isWdtEnabled}}
-    {{> final-wdt-copy}}
-{{/isWdtEnabled}}
 
 {{#finalBuildCommands}}
     {{{.}}}

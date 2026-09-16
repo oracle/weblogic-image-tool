@@ -4,8 +4,6 @@
 package com.oracle.weblogic.imagetool.tests.utils;
 
 import java.nio.file.Path;
-import java.util.Arrays;
-import java.util.stream.Collectors;
 
 import com.oracle.weblogic.imagetool.cli.menu.KubernetesTarget;
 
@@ -24,15 +22,6 @@ public class CreateCommand extends ImageToolCommand {
     private String additionalBuildCommands;
     private String kubernetesTarget;
 
-    // WDT flags
-    private String wdtVersion;
-    private String wdtModel;
-    private String wdtArchive;
-    private String wdtVariables;
-    private String wdtDomainHome;
-    private String wdtDomainType;
-    private boolean wdtRunRcu;
-    private boolean wdtModelOnly;
     private String platform;
     private String commonName;
 
@@ -104,46 +93,6 @@ public class CreateCommand extends ImageToolCommand {
         return this;
     }
 
-    public CreateCommand wdtVersion(String value) {
-        wdtVersion = value;
-        return this;
-    }
-
-    public CreateCommand wdtModel(Path... values) {
-        wdtModel = Arrays.stream(values).map(Path::toString).collect(Collectors.joining(","));
-        return this;
-    }
-
-    public CreateCommand wdtArchive(Path value) {
-        wdtArchive = value.toString();
-        return this;
-    }
-
-    public CreateCommand wdtVariables(Path value) {
-        wdtVariables = value.toString();
-        return this;
-    }
-
-    public CreateCommand wdtDomainHome(String value) {
-        wdtDomainHome = value;
-        return this;
-    }
-
-    public CreateCommand wdtDomainType(String value) {
-        wdtDomainType = value;
-        return this;
-    }
-
-    public CreateCommand wdtRunRcu(boolean value) {
-        wdtRunRcu = value;
-        return this;
-    }
-
-    public CreateCommand wdtModelOnly(boolean value) {
-        wdtModelOnly = value;
-        return this;
-    }
-
     public CreateCommand platform(String value) {
         platform = value;
         return this;
@@ -153,7 +102,6 @@ public class CreateCommand extends ImageToolCommand {
         commonName = value;
         return this;
     }
-
 
     /**
      * Generate the command using the provided command line options.
@@ -174,16 +122,7 @@ public class CreateCommand extends ImageToolCommand {
             + field("--patches", patches)
             + field("--additionalBuildCommands", additionalBuildCommands)
             + field("--target", kubernetesTarget)
-            + field("--wdtVersion", wdtVersion)
-            + field("--wdtModel", wdtModel)
-            + field("--wdtArchive", wdtArchive)
-            + field("--wdtVariables", wdtVariables)
-            + field("--wdtDomainHome", wdtDomainHome)
-            + field("--wdtDomainType", wdtDomainType)
-            + field("--wdtRunRCU", wdtRunRcu)
             + field("--platform", platform)
-            + field("--commonName", commonName)
-            + field("--wdtModelOnly", wdtModelOnly);
-
+            + field("--commonName", commonName);
     }
 }

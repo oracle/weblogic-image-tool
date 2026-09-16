@@ -4,6 +4,7 @@
 package com.oracle.weblogic.imagetool.util;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
@@ -12,12 +13,25 @@ import java.util.List;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Tag("unit")
 class AdditionalBuildCommandsTest {
+
+    @Test
+    void rejectsRemovedWdtSections(@TempDir Path directory) throws IOException {
+        for (String section : Arrays.asList("before-wdt-command", "after-wdt-command")) {
+            Path file = Files.writeString(directory.resolve(section + ".txt"), "[" + section + "]\nRUN true\n");
+            IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> new AdditionalBuildCommands(file));
+            assertTrue(error.getMessage().contains(section), error.getMessage());
+            assertTrue(error.getMessage().contains("final-build-commands"), error.getMessage());
+        }
+    }
 
     private static Path getPath(String filename) {
         return Paths.get("src/test/resources/additionalBuildCommands/" + filename);

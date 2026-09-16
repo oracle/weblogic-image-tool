@@ -104,8 +104,6 @@ public class CommonCreateOptions extends CommonPatchingOptions {
             install.copyFiles(buildDir());
             dockerfileOptions.setMiddlewareInstall(install);
             dockerfileOptions.includeBinaryOsPackages(getInstallerType().equals(FmwInstallerType.OHS));
-        } else {
-            dockerfileOptions.setWdtBase("os_update");
         }
         setCommonName(commonName);
 

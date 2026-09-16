@@ -33,8 +33,6 @@ public class AdditionalBuildCommands {
     public static final String AFTER_JDK = "after-jdk-install";
     public static final String BEFORE_FMW = "before-fmw-install";
     public static final String AFTER_FMW = "after-fmw-install";
-    public static final String BEFORE_WDT = "before-wdt-command";
-    public static final String AFTER_WDT = "after-wdt-command";
     public static final String FINAL_BLD = "final-build-commands";
 
     private final List<NamedPattern> sections;
@@ -54,8 +52,6 @@ public class AdditionalBuildCommands {
         sections.add(getPattern(AFTER_JDK));
         sections.add(getPattern(BEFORE_FMW));
         sections.add(getPattern(AFTER_FMW));
-        sections.add(getPattern(BEFORE_WDT));
-        sections.add(getPattern(AFTER_WDT));
         sections.add(getPattern(FINAL_BLD));
         contents = new HashMap<>();
         load(file);

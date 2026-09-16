@@ -11,7 +11,6 @@ import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -64,7 +63,6 @@ class ITImagetool {
     private static final String PLATFORM_ARN64 = "linux/arm64";
 
     // Docker images
-    private static String DB_IMAGE = System.getProperty("DB_IMAGE");
     private static String JRE_IMAGE = System.getProperty("JRE_IMAGE");
 
     // Staging Dir files
@@ -89,13 +87,10 @@ class ITImagetool {
     private static final Path WDT_RESOURCES = Paths.get("src", "test", "resources", "wdt");
     private static final Path WDT_VARIABLES = WDT_RESOURCES.resolve("domain.properties");
     private static final Path WDT_MODEL = WDT_RESOURCES.resolve("simple-topology.yaml");
-    private static final String WDT_MODEL1 = "simple-topology1.yaml";
     private static final Path WDT_MODEL2 = WDT_RESOURCES.resolve("simple-topology2.yaml");
-    private static String dbContainerName = "";
     private static String build_tag = "";
     private static String oracleSupportUsername;
     private static boolean wlsImgBuilt = false;
-    private static boolean domainImgBuilt = false;
 
     private static void validateEnvironmentSettings() {
         logger.info("Initializing the tests ...");
@@ -119,11 +114,6 @@ class ITImagetool {
             throw new IllegalArgumentException(error);
         }
 
-        if (Utils.isEmptyString(DB_IMAGE)) {
-            //default to container-registry.oracle.com image
-            DB_IMAGE = "container-registry.oracle.com/database/enterprise:12.2.0.1-slim";
-        }
-
         if (Utils.isEmptyString(JRE_IMAGE)) {
             //default to container-registry.oracle.com image
             JRE_IMAGE = "container-registry.oracle.com/java/serverjre:8";
@@ -136,12 +126,10 @@ class ITImagetool {
         } else {
             build_tag = "imagetool-itest";
         }
-        dbContainerName = "InfraDB4" + build_tag;
         logger.info("build_tag = " + build_tag);
         logger.info("WLSIMG_BLDDIR = " + BLDDIR_ENV);
         logger.info("WLSIMG_CACHEDIR = " + CACHEDIR_ENV);
         logger.info("STAGING_DIR = " + STAGING_DIR);
-        logger.info("DB_IMAGE = " + DB_IMAGE);
         logger.info("JRE_IMAGE = " + JRE_IMAGE);
     }
 
@@ -166,44 +154,12 @@ class ITImagetool {
         Runner.run(command);
     }
 
-    private static void checkCmdInLoop(String cmd) throws Exception {
-        final int maxIterations = 50;
-        final String matchStr = "healthy";
-
-        int i = 0;
-        while (i < maxIterations) {
-            CommandResult result = Runner.run(cmd);
-
-            // pod might not have been created or if created loop till condition
-            if (result.exitValue() != 0
-                || (result.exitValue() == 0 && !result.stdout().contains(matchStr))) {
-                // check for last iteration
-                if (i == (maxIterations - 1)) {
-                    throw new RuntimeException(
-                        "FAILURE: " + cmd + " does not return the expected string " + matchStr + ", exiting!");
-                }
-                final int waitTime = 5;
-                logger.info("Waiting for the expected String {0}: Iter [{1}/{2}], sleeping {3} seconds more",
-                    matchStr, i, maxIterations, waitTime);
-
-                Thread.sleep(waitTime * 1000);
-                i++;
-            } else {
-                logger.info("get the expected String " + matchStr);
-                break;
-            }
-        }
-    }
 
     private static void cleanup() throws Exception {
         logger.info("cleaning up the test environment ...");
 
-        // clean up the db container
-        String command = "docker rm -f -v " + dbContainerName;
-        executeNoVerify(command);
-
         // clean up the images created in the tests
-        command = "docker rmi -f $(docker images -q '" + build_tag + "' | uniq)";
+        String command = "docker rmi -f $(docker images -q '" + build_tag + "' | uniq)";
         executeNoVerify(command);
     }
 
@@ -211,7 +167,6 @@ class ITImagetool {
     static void staticPrepare() throws Exception {
         logger.info("prepare for image tool test ...");
         // verify that all the prerequisites are set and exist
-
 
         validateEnvironmentSettings();
         // clean up Docker instances leftover from a previous run
@@ -358,20 +313,6 @@ class ITImagetool {
         if (!result.stdout().contains("emulators")) {
             throw new Exception("Failed to run command: " + command);
         }
-    }
-
-    private void createDBContainer() throws Exception {
-        logger.info("Creating an Oracle db docker container ...");
-        String command = "docker rm -f " + dbContainerName;
-        Runner.run(command);
-        command = "docker run -d --name " + dbContainerName + " --env=\"DB_PDB=InfraPDB1\""
-            + " --env=\"DB_DOMAIN=us.oracle.com\" --env=\"DB_BUNDLE=basic\" " + DB_IMAGE;
-        logger.info("executing command: " + command);
-        Runner.run(command);
-
-        // wait for the db is ready
-        command = "docker ps | grep " + dbContainerName;
-        checkCmdInLoop(command);
     }
 
     /**
@@ -673,7 +614,6 @@ class ITImagetool {
             .architecture(AMD64)
             .build();
 
-
         try (PrintWriter out = getTestMethodWriter(testInfo)) {
             CommandResult addResult = Runner.run(addCommand, out, logger);
             // the process return code for addInstaller should be 0
@@ -712,6 +652,14 @@ class ITImagetool {
             // verify the docker image is created
             assertTrue(imageExists(tagName), "Image was not created: " + tagName);
 
+            CommandResult osRelease = Runner.run("docker run --rm " + tagName + " cat /etc/os-release", out, logger);
+            assertEquals(0, osRelease.exitValue());
+            assertTrue(osRelease.stdout().contains("VERSION_ID=\"9"), osRelease.stdout());
+            CommandResult domain = Runner.run("docker run --rm " + tagName + " test ! -e /u01/domains", out, logger);
+            assertEquals(0, domain.exitValue(), "Default image must not contain a generated domain");
+            CommandResult wdt = Runner.run("docker run --rm " + tagName + " test ! -e /u01/wdt", out, logger);
+            assertEquals(0, wdt.exitValue(), "Default image must not contain WDT");
+
             wlsImgBuilt = true;
         }
     }
@@ -748,28 +696,23 @@ class ITImagetool {
     }
 
     /**
-     * create a WLS image using WebLogic Deploying Tool.
+     * Create a WLS image with a cached patch.
      *
      * @throws Exception - if any error occurs
      */
     @Test
     @Order(12)
     @Tag("gate")
-    @DisplayName("Create WLS image with WDT domain")
-    void createWlsImgUsingWdt(TestInfo testInfo) throws Exception {
+    @DisplayName("Create WLS image with cached patch")
+    void createWlsImgWithCachedPatch(TestInfo testInfo) throws Exception {
 
         try (PrintWriter out = getTestMethodWriter(testInfo)) {
 
             String tagName = build_tag + ":" + getMethodName(testInfo);
-            // create a WLS image with a domain
+            // create a WLS image
             String command = new CreateCommand()
                 .tag(tagName)
                 .patches(P27342434_ID)
-                .wdtVersion(WDT_VERSION)
-                .wdtModel(WDT_MODEL)
-                .wdtArchive(WDT_ARCHIVE)
-                .wdtDomainHome("/u01/domains/simple_domain")
-                .wdtVariables(WDT_VARIABLES)
                 .platform(PLATFORM_AMD64)
                 .build();
 
@@ -778,8 +721,6 @@ class ITImagetool {
 
             // verify the docker image is created
             assertTrue(imageExists(tagName), "Image was not created: " + tagName);
-
-            domainImgBuilt = true;
         }
     }
 
@@ -791,13 +732,13 @@ class ITImagetool {
     @Test
     @Order(13)
     @Tag("gate")
-    @DisplayName("Creat the WLS domain with non existent installer")
+    @DisplayName("Create WLS image with non existent installer")
     void createImagewithWrongVersion(TestInfo testInfo) throws Exception {
 
         try (PrintWriter out = getTestMethodWriter(testInfo)) {
 
             String tagName = build_tag + ":" + getMethodName(testInfo);
-            // create a WLS image with a domain
+            // create a WLS image
             String command = new CreateCommand()
                 .tag(tagName)
                 .version("NOSUCHTHING")
@@ -813,58 +754,7 @@ class ITImagetool {
     }
 
     /**
-     * Create an image with WDT Model on OL 8-slim
-     *
-     * @throws Exception - if any error occurs
-     */
-    @Test
-    @Order(14)
-    @Tag("gate")
-    @DisplayName("Create Model in Image with OL 8-slim")
-    void createMiiOl8slim(TestInfo testInfo) throws Exception {
-        // test assumes that WDT installer is already in the cache from previous test
-
-        // test assumes that the WLS 12.2.1.3 installer is already in the cache
-
-        // test assumes that the default JDK version 8u202 is already in the cache
-
-        Path tmpWdtModel = Paths.get(BLDDIR_ENV, WDT_MODEL1);
-
-        // update wdt model file
-        Files.copy(WDT_RESOURCES.resolve(WDT_MODEL1), tmpWdtModel, StandardCopyOption.REPLACE_EXISTING);
-
-        try (PrintWriter out = getTestMethodWriter(testInfo)) {
-            String tagName = build_tag + ":" + getMethodName(testInfo);
-            String command = new CreateCommand()
-                .tag(tagName)
-                .fromImage("ghcr.io/oracle/oraclelinux", "8-slim")
-                .version(WLS_VERSION)
-                .wdtVersion(WDT_VERSION)
-                .wdtArchive(WDT_ARCHIVE)
-                .wdtModel(tmpWdtModel)
-                .wdtModelOnly(true)
-                .platform(PLATFORM_AMD64)
-                .type("wls")
-                .build();
-
-            CommandResult result = Runner.run(command, out, logger);
-            assertEquals(0, result.exitValue(), "for command: " + command);
-
-            // verify the docker image is created
-            assertTrue(imageExists(tagName), "Image was not created: " + tagName);
-
-            verifyFilePermissions("/u01/domains", "drwxr-xr-x", tagName, out);
-            verifyFilePermissions("/u01/wdt", "drwxr-xr-x", tagName, out);
-            verifyFilePermissions("/u01/wdt/models", "drwxr-xr-x", tagName, out);
-            verifyFilePermissions("/u01/wdt/weblogic-deploy", "drwxr-x---", tagName, out);
-            verifyFilePermissions("/u01/oracle", "drwxr-xr-x", tagName, out);
-            verifyFilePermissions("/u01/wdt/weblogic-deploy/bin/createDomain.sh", "-rwxr-x---", tagName, out);
-            verifyFilePermissions("/u01/wdt/weblogic-deploy/bin/validateModel.sh", "-rwxr-x---", tagName, out);
-        }
-    }
-
-    /**
-     * Use the Rebase function to move a domain to a new image.
+     * Package WDT and models in an auxiliary image without creating a domain.
      *
      * @throws Exception - if any error occurs
      */
@@ -889,10 +779,31 @@ class ITImagetool {
             // verify the docker image is created
             assertTrue(imageExists(tagName), "Image was not created: " + tagName);
 
-            // verify the file created in [before-jdk-install] section
+            // Verify the model and WDT installer are packaged in the auxiliary image.
             verifyFileInImage(tagName, "/auxiliary/models/simple-topology.yaml", "AdminUserName: weblogic");
             verifyFilePermissions("/auxiliary/models/archive.zip", "-rw-r-----", tagName, out);
             verifyFilePermissions("/auxiliary/weblogic-deploy/bin/createDomain.sh", "-rwxr-x---", tagName, out);
+            CommandResult domain = Runner.run("docker run --rm " + tagName + " test ! -e /u01/domains", out, logger);
+            assertEquals(0, domain.exitValue(), "Auxiliary packaging must not create a domain");
+        }
+    }
+
+    @Test
+    @Order(0)
+    @Tag("gate")
+    @DisplayName("Packaged CLI rejects removed domain-in-image options")
+    void rejectDomainInImageOptions(TestInfo testInfo) throws Exception {
+        try (PrintWriter out = getTestMethodWriter(testInfo)) {
+            for (String operation : Arrays.asList("create", "update")) {
+                for (String option : Arrays.asList("--wdtModel", "--wdtModelOnly", "--wdtOperation",
+                    "--resourceTemplates")) {
+                    String command = Paths.get("target", "imagetool", "bin", "imagetool.sh")
+                        + " " + operation + " --tag test:removed " + option + "=unused";
+                    CommandResult result = Runner.run(command, out, logger);
+                    assertEquals(2, result.exitValue(), command);
+                    assertTrue(result.stdout().contains(option), command);
+                }
+            }
         }
     }
 
@@ -960,8 +871,6 @@ class ITImagetool {
         }
     }
 
-
-
     /**
      * Create a FMW image with internet access to download PSU.
      * Oracle Support credentials must be provided to download the patches.
@@ -1008,71 +917,15 @@ class ITImagetool {
     }
 
     /**
-     * create a JRF domain image using WDT
-     *
-     * @throws Exception - if any error occurs
-     */
-    @Test
-    @Order(22)
-    @Tag("nightly")
-    @DisplayName("Create FMW 12.2.1.3 image with WDT domain")
-    void createJrfDomainImgUsingWdt(TestInfo testInfo) throws Exception {
-        // create a db container for RCU
-        createDBContainer();
-
-        // test assumes that WDT installer is already in the cache from previous test
-
-        // test assumes that the FMW 12.2.1.3 installer is already in the cache
-
-        // test assumes that the default JDK version 8u202 is already in the cache
-
-        Path tmpWdtModel = Paths.get(BLDDIR_ENV, WDT_MODEL1);
-
-        // update wdt model file
-        Files.copy(WDT_RESOURCES.resolve(WDT_MODEL1), tmpWdtModel, StandardCopyOption.REPLACE_EXISTING);
-        String getDbContainerIp = "docker inspect -f '{{range.NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "
-            + dbContainerName;
-
-        try (PrintWriter out = getTestMethodWriter(testInfo)) {
-            String host = Runner.run(getDbContainerIp, out, logger).stdout().trim();
-            logger.info("Setting WDT Model DB_HOST to {0}", host);
-            String content = new String(Files.readAllBytes(tmpWdtModel));
-            content = content.replaceAll("%DB_HOST%", host);
-            Files.write(tmpWdtModel, content.getBytes());
-
-            String tagName = build_tag + ":" + getMethodName(testInfo);
-            String command = new CreateCommand()
-                .tag(tagName)
-                .version(WLS_VERSION)
-                .jdkVersion(JDK_VERSION_212)
-                .wdtVersion(WDT_VERSION)
-                .wdtArchive(WDT_ARCHIVE)
-                .wdtDomainHome("/u01/domains/simple_domain")
-                .wdtModel(tmpWdtModel)
-                .wdtDomainType("JRF")
-                .wdtRunRcu(true)
-                .type("fmw")
-                .platform(PLATFORM_AMD64)
-                .build();
-
-            CommandResult result = Runner.run(command, out, logger);
-            assertEquals(0, result.exitValue(), "for command: " + command);
-
-            // verify the docker image is created
-            assertTrue(imageExists(tagName), "Image was not created: " + tagName);
-        }
-    }
-
-    /**
-     * create a RestrictedJRF domain image using WDT.
+     * Create a FMW image with the latest PSU.
      *
      * @throws Exception - if any error occurs
      */
     @Test
     @Order(23)
     @Tag("nightly")
-    @DisplayName("Create FMW image with WDT domain and latestPSU with new base img")
-    void createRestrictedJrfDomainImgUsingWdt(TestInfo testInfo) throws Exception {
+    @DisplayName("Create FMW image with latestPSU")
+    void createFmwImgWithLatestPsu(TestInfo testInfo) throws Exception {
         // test assumes that the FMW 12.2.1.3 installer is already in the cache
 
         // test assumes that the default JDK version 8u202 is already in the cache
@@ -1085,12 +938,6 @@ class ITImagetool {
             .latestPsu(true)
             .user(oracleSupportUsername)
             .passwordEnv("ORACLE_SUPPORT_PASSWORD")
-            .wdtVersion(WDT_VERSION)
-            .wdtModel(WDT_MODEL)
-            .wdtArchive(WDT_ARCHIVE)
-            .wdtVariables(WDT_VARIABLES)
-            .wdtDomainHome("/u01/domains/simple_domain")
-            .wdtDomainType("RestrictedJRF")
             .platform(PLATFORM_AMD64)
             .type("fmw")
             .build();
@@ -1105,29 +952,22 @@ class ITImagetool {
     }
 
     /**
-     * create wls image using multiple WDT model files.
+     * Create an auxiliary image using multiple WDT model files.
      *
      * @throws Exception - if any error occurs
      */
     @Test
     @Order(24)
     @Tag("nightly")
-    @DisplayName("Create WLS image with WDT and multiple models")
-    void createWlsImgUsingMultiModels(TestInfo testInfo) throws Exception {
-        // test assumes that the WLS 12.2.1.3 installer is already in the cache
-
-        // test assumes that the default JDK installer is already in the cache
-
+    @DisplayName("Create auxiliary image with multiple models")
+    void createAuxImgUsingMultiModels(TestInfo testInfo) throws Exception {
         // test assumes that the WDT installer is already in the cache
 
         String tagName = build_tag + ":" + getMethodName(testInfo);
-        String command = new CreateCommand()
+        String command = new CreateAuxCommand()
             .tag(tagName)
-            .version(WLS_VERSION)
-            .jdkVersion(JDK_VERSION_212)
             .wdtVersion(WDT_VERSION)
             .wdtArchive(WDT_ARCHIVE)
-            .wdtDomainHome("/u01/domains/simple_domain")
             .wdtModel(WDT_MODEL, WDT_MODEL2)
             .wdtVariables(WDT_VARIABLES)
             .platform(PLATFORM_AMD64)
@@ -1139,6 +979,9 @@ class ITImagetool {
 
             // verify the docker image is created
             assertTrue(imageExists(tagName), "Image was not created: " + tagName);
+            verifyFilePermissions("/auxiliary/models/simple-topology.yaml", "-rw-r-----", tagName, out);
+            verifyFilePermissions("/auxiliary/models/simple-topology2.yaml", "-rw-r-----", tagName, out);
+            verifyFilePermissions("/auxiliary/models/domain.properties", "-rw-r-----", tagName, out);
         }
     }
 
@@ -1259,72 +1102,6 @@ class ITImagetool {
     }
 
     /**
-     * update a WLS image with a model.
-     *
-     * @throws Exception - if any error occurs
-     */
-    @Test
-    @Order(28)
-    @Tag("nightly")
-    @DisplayName("Use Update to add a WDT model to createWlsImg")
-    void updateAddModel(TestInfo testInfo) throws Exception {
-        assumeTrue(wlsImgBuilt);
-
-        String tagName = build_tag + ":" + getMethodName(testInfo);
-        String command = new UpdateCommand()
-            .fromImage(build_tag + ":createWlsImg") //from step 10, createWlsImg()
-            .tag(tagName)
-            .wdtVersion(WDT_VERSION)
-            .wdtModel(WDT_MODEL)
-            .wdtVariables(WDT_VARIABLES)
-            .wdtArchive(WDT_ARCHIVE)
-            .wdtModelOnly(true)
-            .build();
-
-        try (PrintWriter out = getTestMethodWriter(testInfo)) {
-            CommandResult result = Runner.run(command, out, logger);
-            assertEquals(0, result.exitValue(), "for command: " + command);
-
-            // verify the docker image is created
-            assertTrue(imageExists(tagName), "Image was not created: " + tagName);
-            verifyFilePermissions("/u01/wdt/weblogic-deploy/bin/createDomain.sh", "-rwxr-x---", tagName, out);
-            verifyFilePermissions("/u01/wdt/weblogic-deploy/bin/validateModel.sh", "-rwxr-x---", tagName, out);
-        }
-    }
-
-    /**
-     * update a WLS image with another model.
-     *
-     * @throws Exception - if any error occurs
-     */
-    @Test
-    @Order(29)
-    @Tag("nightly")
-    @DisplayName("Use Update to add a second WDT model to createWlsImg")
-    void updateAddSecondModel(TestInfo testInfo) throws Exception {
-        String testFromImage = build_tag + ":updateAddModel";
-        // skip this test if updateAddModel() failed to create an image
-        assumeTrue(imageExists(testFromImage));
-
-        String tagName = build_tag + ":" + getMethodName(testInfo);
-        String command = new UpdateCommand()
-            .fromImage(testFromImage)
-            .tag(tagName)
-            .wdtVersion(WDT_VERSION)
-            .wdtModel(WDT_MODEL2)
-            .wdtModelOnly(true)
-            .build();
-
-        try (PrintWriter out = getTestMethodWriter(testInfo)) {
-            CommandResult result = Runner.run(command, out, logger);
-            assertEquals(0, result.exitValue(), "for command: " + command);
-
-            // verify the docker image is created
-            assertTrue(imageExists(tagName), "Image was not created: " + tagName);
-        }
-    }
-
-    /**
      * create WLS image with OpenShift settings.
      *
      * @throws Exception - if any error occurs
@@ -1338,11 +1115,6 @@ class ITImagetool {
         String command = new CreateCommand()
             .jdkVersion(JDK_VERSION_212)
             .tag(tagName)
-            .wdtVersion(WDT_VERSION)
-            .wdtArchive(WDT_ARCHIVE)
-            .wdtDomainHome("/u01/domains/simple_domain")
-            .wdtModel(WDT_MODEL, WDT_MODEL2)
-            .wdtVariables(WDT_VARIABLES)
             .target(KubernetesTarget.OPENSHIFT)
             .platform(PLATFORM_AMD64)
             .build();
@@ -1354,8 +1126,16 @@ class ITImagetool {
             // verify the docker image is created
             assertTrue(imageExists(tagName), "Image was not created: " + tagName);
 
-            // verify the file permissions on the domain directory were set correctly
-            verifyFilePermissions("/u01/domains/simple_domain", "drwxrwxr-x", tagName, out);
+            // Verify OPatch directories have group write permissions for OpenShift.
+            for (String path : Arrays.asList("/u01/oracle/cfgtoollogs", "/u01/oracle/inventory/locks/oh.lock")) {
+                CommandResult permissions = Runner.run("docker run --rm " + tagName + " ls -ld " + path, out, logger);
+                assertEquals(0, permissions.exitValue());
+                String[] fields = permissions.stdout().trim().split("\\s+");
+                assertTrue(fields.length >= 4, permissions.stdout());
+                assertEquals(fields[0].substring(1, 4), fields[0].substring(4, 7), path);
+                assertEquals('w', fields[0].charAt(5), path);
+                assertEquals("root", fields[3], path);
+            }
         }
 
     }

@@ -16,7 +16,6 @@ pipeline {
     environment {
         // variables for SystemTest stages (integration tests)
         STAGING_DIR = "${WORKSPACE}/wit-system-test-files"
-        DB_IMAGE = "${WKT_OCIR_HOST}/${WKT_TENANCY}/database/enterprise:12.2.0.1-slim"
         JRE_IMAGE = "${WKT_OCIR_HOST}/${WKT_TENANCY}/java/serverjre:8"
     }
 
@@ -123,7 +122,6 @@ pipeline {
             }
             steps {
                 script {
-                    docker.image("${env.DB_IMAGE}").pull()
                     docker.image("${env.JRE_IMAGE}").pull()
                 }
                 withCredentials([[$class: 'UsernamePasswordMultiBinding', credentialsId: 'wkt-otn-credential', passwordVariable: 'ORACLE_SUPPORT_PASSWORD', usernameVariable: 'ORACLE_SUPPORT_USERNAME']]) {

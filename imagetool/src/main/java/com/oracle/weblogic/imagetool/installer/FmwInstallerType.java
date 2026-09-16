@@ -57,16 +57,17 @@ public enum FmwInstallerType {
     MFT(Utils.toSet(FMW.products, AruProduct.MFT),
         InstallerType.FMW, InstallerType.MFT),
     // Oracle Identity Manager
-    IDM(Utils.toSet(FMW.products, AruProduct.IDM),
+    IDM(Utils.toSet(FMW.products, AruProduct.IDM, AruProduct.IMS, AruProduct.OAM, AruProduct.OAM_WG),
         InstallerType.FMW, InstallerType.IDM),
     // Oracle Identity Manager
-    IDM_WLS(Collections.singleton(AruProduct.IDM),
+    IDM_WLS(Utils.toSet(AruProduct.IDM, AruProduct.IMS, AruProduct.OAM, AruProduct.OAM_WG),
         InstallerType.IDM),
     // Oracle Access Manager
     OAM(Utils.toSet(FMW.products, AruProduct.OAM, AruProduct.IMS),
         InstallerType.FMW, InstallerType.OAM),
     // Oracle Identity Governance
-    OIG(Utils.toSet(FMW.products, AruProduct.SOA, AruProduct.OSB, AruProduct.IDM),
+    OIG(Utils.toSet(FMW.products, AruProduct.SOA, AruProduct.OSB, AruProduct.IDM,
+        AruProduct.IMS, AruProduct.OAM, AruProduct.OAM_WG),
         InstallerType.FMW, InstallerType.SOA, InstallerType.OSB, InstallerType.IDM),
     // Oracle Unified Directory
     OUD(Utils.toSet(AruProduct.OUD, AruProduct.IMS),
@@ -87,7 +88,7 @@ public enum FmwInstallerType {
     WCS(Utils.toSet(FMW.products, AruProduct.WCS),
         InstallerType.FMW, InstallerType.WCS),
     OHS(Utils.toSet(AruProduct.OHS, AruProduct.OAM_WG, AruProduct.WLS, AruProduct.JDBC, AruProduct.FMWPLAT,
-        AruProduct.OSS, AruProduct.FIT, AruProduct.FMW, AruProduct.JRF, AruProduct.FMW_GLCM),
+        AruProduct.OSS, AruProduct.FIT, AruProduct.FMW, AruProduct.JRF),
         InstallerType.OHS) {
         @Override
         public List<InstallerType> installerList(String version) {
@@ -121,6 +122,21 @@ public enum FmwInstallerType {
 
     public Set<AruProduct> products() {
         return products;
+    }
+
+    /**
+     * Resolve a component's ARU version within this installer stack.
+     * @param product component to query
+     * @param version installer version
+     * @return component version used for patch recommendations and latest PSU queries
+     */
+    public String productVersion(AruProduct product, String version) {
+        // FMW 12.2.1.4 ships UMS 12.2.1.3. Unlike the patching tool's separate distributions,
+        // Image Tool's upper-level installer stacks include the infrastructure components here too.
+        if (product == AruProduct.UMS && products.contains(product) && "12.2.1.4.0".equals(version)) {
+            return "12.2.1.3.0";
+        }
+        return version;
     }
 
     /**

@@ -64,8 +64,6 @@ public class WdtBaseOptions {
             // if user did not provide models, variables, archives, or a WDT installer, there is nothing to do.
             throw new IllegalArgumentException(Utils.getMessage("IMG-0104"));
         }
-        dockerfileOptions.setWdtEnabled();
-
         dockerfileOptions.setWdtHome(wdtHome).setWdtModelHome(wdtModelHome);
 
         if (wdtModelPath != null) {

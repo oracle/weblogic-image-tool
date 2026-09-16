@@ -9,19 +9,17 @@ the cloud, and to simplify and speed up the application deployment life cycle. B
 and Kubernetes, WebLogic now runs in a cloud neutral infrastructure.  To help simplify and automate the creation of
 container images for WebLogic Server, we are providing this open source WebLogic Image Tool (WIT).  
 
-WIT lets you create a new Linux based image, with installations of a JDK and WebLogic Server, and optionally,
-configure a WebLogic domain with your applications, apply WebLogic Server patches, or update an existing image.
-
+WIT lets you create Linux container images with a JDK and WebLogic Server, apply middleware patches,
+and update existing images.
 
 With the Image Tool you can:
 
-* Create a container image and install the requested Java and WebLogic software. And, you can create a
-WebLogic domain in the image, at the same time.
-* Create a new container image using an existing WebLogic domain from an existing image. The Docker
-image can start from an existing image with a JDK and Oracle middleware installation, or can install
-the JDK and Oracle Home as part of moving the domain.
-* Create a new container image by applying WebLogic patches to an existing image. In addition,
- if one did not exist previously, you can create a WebLogic domain, update an existing domain, or deploy an application.
+* Create a container image with the requested Java and WebLogic software.
+* Create a new image by applying middleware patches to an existing image.
+* Create an auxiliary image containing WebLogic Deploy Tooling, models, archives, and variables.
+
+Domain-in-Image support has been removed. The `create` and `update` commands no longer accept WDT options,
+including `--wdtModelOnly`. Use `createAuxImage` to package WDT and domain configuration separately.
 
 For detailed information, see [Image Tool]({{% relref "/userguide/tools/_index.md" %}}).
 

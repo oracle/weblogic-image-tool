@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import com.oracle.weblogic.imagetool.api.model.CommandResponse;
 import com.oracle.weblogic.imagetool.cli.ImageTool;
 import com.oracle.weblogic.imagetool.cli.cache.AddInstallerEntry;
 import com.oracle.weblogic.imagetool.cli.cache.AddPatchEntry;
@@ -34,6 +35,7 @@ import com.oracle.weblogic.imagetool.settings.ConfigManager;
 import com.oracle.weblogic.imagetool.settings.UserSettingsFile;
 import com.oracle.weblogic.imagetool.util.Architecture;
 import com.oracle.weblogic.imagetool.util.Constants;
+import com.oracle.weblogic.imagetool.util.DockerfileOptions;
 import com.oracle.weblogic.imagetool.util.TestSetup;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -709,6 +711,185 @@ class CliParityTest {
         try (Stream<Path> files = Files.list(directory)) {
             assertEquals(Collections.singletonList(filename), files.map(path -> path.getFileName().toString())
                 .filter(name -> name.endsWith(".jar") || name.endsWith(".tar.gz")).collect(Collectors.toList()));
+        }
+    }
+
+    @Test
+    void defaultCreateUsesOl9ForBothBuildersAndAllPlatformSelections() throws Exception {
+        saveSettings();
+        for (String platform : Arrays.asList("amd64", "arm64")) {
+            installerArtifact("wls", Constants.DEFAULT_WLS_VERSION, Constants.DEFAULT_WLS_VERSION, platform);
+            installerArtifact("jdk", Constants.DEFAULT_JDK_VERSION, Constants.DEFAULT_JDK_VERSION, platform);
+        }
+        for (String builder : Arrays.asList("docker", "podman")) {
+            for (String platforms : Arrays.asList("amd64", "arm64", "amd64,arm64")) {
+                CreateImage command = create("--tag", "test:ol9", "--builder", builder, "--platform", platforms,
+                    "--dryRun", "--skipcleanup", "--push");
+                assertEquals("ghcr.io/oracle/oraclelinux:9-slim", command.fromImage());
+                assertEquals(0, command.call().getStatus(), builder + " " + platforms);
+                String dockerfile = Files.readString(Paths.get(command.buildDir(), "Dockerfile"));
+                assertTrue(dockerfile.contains("FROM ghcr.io/oracle/oraclelinux:9-slim AS os_update"));
+                assertTrue(dockerfile.contains("microdnf -y update"));
+                assertTrue(dockerfile.contains("microdnf -y install"));
+                assertFalse(dockerfile.contains("microdnf update"));
+                assertFalse(dockerfile.contains("wdt_build"));
+                assertFalse(dockerfile.contains("DOMAIN_HOME"));
+                assertFalse(dockerfile.contains("weblogic-deploy"));
+            }
+        }
+    }
+
+    @Test
+    void explicitOracleLinuxBasesRetainTheirPackageManagerSyntax() throws Exception {
+        saveSettings();
+        for (String version : Arrays.asList("8.10", "9.6")) {
+            Path propertiesFile = Files.write(tempDir.resolve("ol-" + version + ".properties"), Arrays.asList(
+                "packageManager=MICRODNF", "__OS__ID=ol", "__OS__NAME=Oracle Linux", "__OS__VERSION=" + version));
+            String image = "ghcr.io/oracle/oraclelinux:" + version.charAt(0) + "-slim";
+            CreateImage command = create("--tag", "test:override", "--fromImage", image,
+                "--fromImageProperties", propertiesFile.toString(), "--dryRun");
+            command.initializeOptions();
+            command.copyOptionsFromImage();
+            assertEquals(image, command.dockerfileOptions.baseImage());
+            assertEquals(version.startsWith("9"), command.dockerfileOptions.useMicroDnf());
+            assertEquals(version.startsWith("8"), command.dockerfileOptions.useMicroDnf8());
+        }
+    }
+
+    @Test
+    void auxiliaryDefaultRemainsBusyboxWithoutOracleLinuxPackageCommands() throws Exception {
+        saveSettings();
+        CreateAuxImage command = new CreateAuxImage();
+        new CommandLine(command).parseArgs("--tag", "test:aux", "--dryRun");
+        command.initializeOptions();
+        command.dockerfileOptions.usingBusybox(true);
+        command.copyOptionsFromImage();
+        assertEquals(Constants.BUSYBOX, command.fromImage());
+        assertFalse(command.dockerfileOptions.useMicroDnf());
+        assertFalse(command.dockerfileOptions.useMicroDnf8());
+    }
+
+    @Test
+    void removedWdtOptionsAreRejectedInArgumentFiles() throws Exception {
+        for (String command : Arrays.asList("create", "update")) {
+            Path arguments = Files.write(tempDir.resolve(command + ".args"), Arrays.asList(
+                command, "--tag test:removed", "--wdtModelOnly", "--wdtModel model.yaml"));
+            StringWriter error = new StringWriter();
+            assertEquals(CommandLine.ExitCode.USAGE, ImageTool.run(ImageTool.class,
+                new PrintWriter(new StringWriter()), new PrintWriter(error), "@" + arguments).getStatus());
+            assertTrue(error.toString().contains("--wdtModelOnly"));
+        }
+    }
+
+    @Test
+    void removedWdtBuildSectionsFailBothCommandsWithAnActionableError() throws Exception {
+        saveSettings();
+        for (String command : Arrays.asList("create", "update")) {
+            for (String section : Arrays.asList("before-wdt-command", "after-wdt-command")) {
+                Path file = Files.writeString(tempDir.resolve(section + ".txt"), "[" + section + "]\nRUN true\n");
+                CommandResponse response = ImageTool.run(ImageTool.class, new PrintWriter(new StringWriter()),
+                    new PrintWriter(new StringWriter()), command, "--tag", "test:removed", "--dryRun",
+                    "--additionalBuildCommands", file.toString());
+                assertEquals(CommandLine.ExitCode.SOFTWARE, response.getStatus());
+                assertTrue(response.getMessage().contains(section), response.getMessage());
+                assertTrue(response.getMessage().contains("final-build-commands"), response.getMessage());
+            }
+        }
+    }
+
+    @Test
+    void createAndUpdateRejectRemovedWdtOptionsBeforePreparingBuild() {
+        List<String> removed = Arrays.asList("--wdtModel", "--wdtArchive", "--wdtVariables", "--wdtVersion",
+            "--wdtModelHome", "--wdtHome", "--wdtDomainType", "--wdtRunRCU", "--wdtDomainHome",
+            "--wdtJavaOptions", "--wdtModelOnly", "--wdtStrictValidation", "--wdtEncryptionKey",
+            "--wdtEncryptionKeyEnv", "--wdtEncryptionKeyFile", "--wdtOperation", "--resourceTemplates");
+        for (String command : Arrays.asList("create", "update")) {
+            for (String option : removed) {
+                for (String[] args : Arrays.asList(
+                    new String[] {command, "--tag", "test:removed", option + "=unused"},
+                    new String[] {command, "--tag", "test:removed", option, "unused"})) {
+                    StringWriter out = new StringWriter();
+                    StringWriter err = new StringWriter();
+                    assertEquals(CommandLine.ExitCode.USAGE, ImageTool.run(ImageTool.class,
+                        new PrintWriter(out), new PrintWriter(err), args).getStatus(), command + " " + option);
+                    assertTrue(err.toString().contains(option), err.toString());
+                    assertFalse(out.toString().contains("BEGIN DOCKERFILE"));
+                }
+            }
+            CommandLine cli = new CommandLine(command.equals("create") ? new CreateImage() : new UpdateImage());
+            assertFalse(cli.getUsageMessage().contains("--wdt"));
+            assertFalse(cli.getUsageMessage().contains("--resourceTemplates"));
+            assertTrue(cli.getUsageMessage().contains("--recommendedPatches"));
+            assertTrue(cli.getUsageMessage().contains("--target"));
+        }
+    }
+
+    @Test
+    void auxiliaryImageRetainsAllWdtPackagingOptions() throws Exception {
+        saveSettings();
+        Path model = Files.writeString(tempDir.resolve("model.yaml"), "topology: {}");
+        Path archive = Files.write(tempDir.resolve("archive.zip"), new byte[] {1, 2, 3});
+        Path variables = Files.writeString(tempDir.resolve("model.properties"), "name=test");
+        Path installer = Files.write(tempDir.resolve("weblogic-deploy.zip"), new byte[] {4, 5, 6});
+        ConfigManager.getInstance().addInstaller(InstallerType.WDT, "test-version",
+            new InstallerMetaData("Generic", installer.toString(), "test-version", "test-version"));
+
+        CreateAuxImage command = new CreateAuxImage();
+        CommandLine cli = new CommandLine(command);
+        cli.parseArgs("--tag", "test:aux", "--wdtModel", model.toString(), "--wdtArchive", archive.toString(),
+            "--wdtVariables", variables.toString(), "--wdtHome", "/custom/wdt", "--wdtModelHome", "/custom/models",
+            "--wdtVersion", "test-version");
+        Field field = CreateAuxImage.class.getDeclaredField("wdtOptions");
+        field.setAccessible(true);
+        WdtBaseOptions options = (WdtBaseOptions) field.get(command);
+        DockerfileOptions dockerfile = new DockerfileOptions("aux-test");
+        Path context = Files.createDirectory(tempDir.resolve("aux-context"));
+        options.handleWdtArgs(dockerfile, context.toString());
+        assertEquals("/custom/wdt", dockerfile.wdt_home());
+        assertEquals("/custom/models", dockerfile.wdt_model_home());
+        assertEquals(Collections.singletonList("model.yaml"), dockerfile.wdtModels());
+        assertEquals(Collections.singletonList("archive.zip"), dockerfile.wdtArchives());
+        assertEquals(Collections.singletonList("model.properties"), dockerfile.wdtVariables());
+        assertTrue(dockerfile.installWdt());
+        for (Path file : Arrays.asList(model, archive, variables, installer)) {
+            assertArrayEquals(Files.readAllBytes(file), Files.readAllBytes(context.resolve(file.getFileName())));
+        }
+    }
+
+    @Test
+    void auxiliaryImageStillSupportsModelsWithoutWdtInstaller() throws Exception {
+        Path model = Files.writeString(tempDir.resolve("model.yaml"), "topology: {}");
+        CreateAuxImage command = new CreateAuxImage();
+        new CommandLine(command).parseArgs("--tag", "test:aux", "--wdtModel", model.toString(),
+            "--wdtVersion", "NONE");
+        Field field = CreateAuxImage.class.getDeclaredField("wdtOptions");
+        field.setAccessible(true);
+        WdtBaseOptions options = (WdtBaseOptions) field.get(command);
+        DockerfileOptions dockerfile = new DockerfileOptions("aux-test");
+        options.handleWdtArgs(dockerfile, Files.createDirectory(tempDir.resolve("aux-context")).toString());
+        assertFalse(dockerfile.installWdt());
+        assertEquals("/auxiliary", dockerfile.wdt_home());
+        assertEquals("/auxiliary/models", dockerfile.wdt_model_home());
+        assertEquals(Collections.singletonList("model.yaml"), dockerfile.wdtModels());
+    }
+
+    @Test
+    void updateAcceptsBaseImagesWithOrWithoutAnExistingDomain() throws Exception {
+        Path engine = fakeEngine();
+        saveSettings();
+        for (boolean hasDomain : Arrays.asList(false, true)) {
+            Files.write(engine, Arrays.asList("#!/bin/sh", "echo javaHome=/test/java",
+                "echo oracleHome=/test/oracle", "echo oracleHomeUser=oracle", "echo oracleHomeGroup=oracle",
+                "echo wlsVersion=14.1.2.0.0", hasDomain ? "echo domainHome=/existing/domain" : "true"));
+            UpdateImage command = new UpdateImage();
+            new CommandLine(command).parseArgs("--tag", "test:updated", "--fromImage", "test:existing",
+                "--platform", "linux/amd64", "--builder", engine.toString(), "--dryRun", "--skipcleanup");
+            assertEquals(0, command.call().getStatus());
+            String dockerfile = Files.readString(Paths.get(command.buildDir(), "Dockerfile"));
+            assertTrue(dockerfile.contains("FROM test:existing AS final_build"));
+            assertFalse(dockerfile.contains("wdt_build"));
+            assertFalse(dockerfile.contains("DOMAIN_HOME"));
+            assertFalse(dockerfile.contains("/existing/domain"));
         }
     }
 }

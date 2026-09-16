@@ -13,12 +13,6 @@ RUN echo "before-fmw-install" > /u01/beforeFMWInstall.txt
 [after-fmw-install]
 RUN echo "after-fmw-install" > /u01/afterFMWInstall.txt
 
-[before-wdt-command]
-LABEL before-wdt-command="beforeWDTCommand"
-
-[after-wdt-command]
-LABEL after-wdt-command="afterWDTCommand"
-
 [final-build-commands]
 LABEL final-build-commands="finalBuildCommands"
 COPY --from=JDK_BUILD --chown=oracle:oracle /u01/beforeJDKInstall.txt /u01/afterJDKInstall.txt /u01/jdk/

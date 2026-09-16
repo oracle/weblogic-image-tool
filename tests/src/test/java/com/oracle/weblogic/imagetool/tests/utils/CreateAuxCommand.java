@@ -16,8 +16,6 @@ public class CreateAuxCommand extends ImageToolCommand {
     private String wdtModel;
     private String wdtArchive;
     private String wdtVariables;
-    private String wdtDomainHome;
-    private boolean wdtModelOnly;
     private String platform;
 
     public CreateAuxCommand() {
@@ -58,16 +56,6 @@ public class CreateAuxCommand extends ImageToolCommand {
         return this;
     }
 
-    public CreateAuxCommand wdtDomainHome(String value) {
-        wdtDomainHome = value;
-        return this;
-    }
-
-    public CreateAuxCommand wdtModelOnly(boolean value) {
-        wdtModelOnly = value;
-        return this;
-    }
-
     public CreateAuxCommand platform(String value) {
         platform = value;
         return this;
@@ -86,8 +74,6 @@ public class CreateAuxCommand extends ImageToolCommand {
             + field("--wdtModel", wdtModel)
             + field("--wdtArchive", wdtArchive)
             + field("--wdtVariables", wdtVariables)
-            + field("--wdtDomainHome", wdtDomainHome)
-            + field("--platform", platform)
-            + field("--wdtModelOnly", wdtModelOnly);
+            + field("--platform", platform);
     }
 }

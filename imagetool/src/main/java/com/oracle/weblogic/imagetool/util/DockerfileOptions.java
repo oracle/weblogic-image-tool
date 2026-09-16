@@ -4,15 +4,12 @@
 package com.oracle.weblogic.imagetool.util;
 
 import java.io.File;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.StringJoiner;
 import java.util.concurrent.Callable;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -23,11 +20,9 @@ import com.oracle.weblogic.imagetool.installer.MiddlewareInstall;
 import com.oracle.weblogic.imagetool.installer.MiddlewareInstallPackage;
 import com.oracle.weblogic.imagetool.logging.LoggingFacade;
 import com.oracle.weblogic.imagetool.logging.LoggingFactory;
-import com.oracle.weblogic.imagetool.wdt.WdtOperation;
 
 import static com.oracle.weblogic.imagetool.util.Constants.AMD64_BLD;
 import static com.oracle.weblogic.imagetool.util.Constants.ARM64_BLD;
-
 
 /**
  * Provides the data used by the Dockerfile templates (in mustache).
@@ -38,7 +33,6 @@ public class DockerfileOptions {
 
     private static final String DEFAULT_JAVA_HOME = "/u01/jdk";
     private static final String DEFAULT_ORACLE_HOME = "/u01/oracle";
-    private static final String DEFAULT_DOMAIN_HOME = "/u01/domains/base_domain";
     // Default location for the oraInst.loc
     private static final String DEFAULT_INV_LOC = "/u01/oracle";
 
@@ -51,7 +45,6 @@ public class DockerfileOptions {
 
     final String buildId;
 
-    private boolean useWdt;
     private boolean applyPatches;
     private boolean updateOpatch;
     private boolean skipJavaInstall;
@@ -67,7 +60,6 @@ public class DockerfileOptions {
     private String oracleHome;
     private String invLoc;
     private String oraInvDir;
-    private String domainHome;
     private String tempDirectory;
     private String baseImageName;
     private String opatchFileName;
@@ -88,15 +80,7 @@ public class DockerfileOptions {
     private ArrayList<String> wdtModelList;
     private ArrayList<String> wdtArchiveList;
     private ArrayList<String> wdtVariableList;
-    private WdtOperation wdtOperation;
-    private String wdtDomainType;
-    private String wdtJavaOptions;
-    private boolean wdtModelOnly;
-    private boolean wdtRunRcu;
-    private boolean wdtStrictValidation;
     private String wdtInstallerFilename;
-    private String wdtEncryptionKey;
-    private String wdtBase;
 
     // Additional Build Commands
     private Map<String, Callable<List<String>>> additionalBuildCommands;
@@ -125,13 +109,9 @@ public class DockerfileOptions {
         tempDirectory = "/tmp/imagetool";
 
         // WDT values
-        useWdt = false;
-        wdtOperation = WdtOperation.CREATE;
         wdtModelList = new ArrayList<>();
         wdtArchiveList = new ArrayList<>();
         wdtVariableList = new ArrayList<>();
-        wdtRunRcu = false;
-        wdtStrictValidation = false;
     }
 
     /**
@@ -316,7 +296,7 @@ public class DockerfileOptions {
                 pkgMgr = PackageManagerType.NONE;
             } else {
                 // This default must match the Package Manager for the configured fromImage default in baseImageName
-                pkgMgr = PackageManagerType.MICRODNF_8;
+                pkgMgr = PackageManagerType.MICRODNF;
             }
         } else {
             pkgMgr = option;
@@ -380,30 +360,6 @@ public class DockerfileOptions {
     }
 
     /**
-     * Used by Dockerfile template to get the domain home directory.
-     * @return the string value of the domain home path
-     */
-    @SuppressWarnings("unused")
-    public String domain_home() {
-        if (domainHome != null) {
-            return domainHome;
-        } else {
-            return DEFAULT_DOMAIN_HOME;
-        }
-    }
-
-    /**
-     * Utility function to get the parent directory of the domain home directory.
-     * @return the parent path, or the domain home if the domain home does not have a parent.
-     */
-    @SuppressWarnings("unused")
-    public String domain_parent() {
-        Path dir = Paths.get(domain_home());
-        String parent = dir.getParent().toString();
-        return parent != null ? parent : domain_home();
-    }
-
-    /**
      * Referenced by Dockerfile template, returns the path for the WDT model home.
      * @return the WDT Model home path
      */
@@ -426,32 +382,13 @@ public class DockerfileOptions {
     }
 
     /**
-     * Check to see if WDT model home is not under WDT home.
-     *
-     * @return true|false
-     */
-    @SuppressWarnings("unused")
-    public boolean isWdtModelHomeOutsideWdtHome() {
-        return !wdt_model_home().startsWith(wdtHome + File.separator);
-    }
-
-    @SuppressWarnings("unused")
-    public boolean isWdtValidateEnabled() {
-        return isWdtEnabled() && modelOnly() && (!wdtModelList.isEmpty() || !wdtArchiveList.isEmpty());
-    }
-
-    /**
      * The directory for the WORKDIR in the Docker build.
      *
      * @return the value for the WORKDIR
      */
     @SuppressWarnings("unused")
     public String work_dir() {
-        if ((isWdtEnabled() && !modelOnly()) || sourceImage != null) {
-            return domain_home();
-        } else {
-            return oracle_home();
-        }
+        return oracle_home();
     }
 
     /**
@@ -491,17 +428,6 @@ public class DockerfileOptions {
         } else {
             oraInvDir = DEFAULT_ORAINV_DIR;
         }
-    }
-
-    /**
-     * Set the Domain directory to be used by WDT domain creation.
-     * WDT -domain_home.
-     *
-     * @param value the full path to the domain directory
-     */
-    public DockerfileOptions setDomainHome(String value) {
-        domainHome = value;
-        return this;
     }
 
     /**
@@ -618,16 +544,6 @@ public class DockerfileOptions {
         return opatchFileName;
     }
 
-    /**
-     * Referenced by Dockerfile template, for enabling WDT function.
-     *
-     * @return true if WDT domain create should be performed.
-     */
-    @SuppressWarnings("unused")
-    public boolean isWdtEnabled() {
-        return useWdt;
-    }
-
     public boolean installWdt() {
         return wdtInstallerFilename != null;
     }
@@ -695,16 +611,6 @@ public class DockerfileOptions {
     }
 
     /**
-     * Referenced by Dockerfile template, provides the WDT argument for 1..n model files.
-     *
-     * @return model_file argument for WDT command.
-     */
-    @SuppressWarnings("unused")
-    public String wdtModelFileArgument() {
-        return wdtGetFileArgument("-model_file ", wdtModelList);
-    }
-
-    /**
      * Set the path to the archive file to be used with WDT.
      *
      * @param value an archive filename, or comma-separated archive filenames.
@@ -728,16 +634,6 @@ public class DockerfileOptions {
     }
 
     /**
-     * Referenced by Dockerfile template, provides the WDT argument for 1..n archive files.
-     *
-     * @return archive_file argument for WDT command.
-     */
-    @SuppressWarnings("unused")
-    public String wdtArchiveFileArgument() {
-        return wdtGetFileArgument("-archive_file ", wdtArchiveList);
-    }
-
-    /**
      * Referenced by Dockerfile template, a simple list of variable filenames.
      *
      * @return a list of Strings with the archive filenames.
@@ -750,25 +646,6 @@ public class DockerfileOptions {
     @SuppressWarnings("unused")
     public boolean hasWdtFiles() {
         return !wdtModelList.isEmpty() || !wdtVariableList.isEmpty() || !wdtArchiveList.isEmpty();
-    }
-
-    /**
-     * Referenced by Dockerfile template, provides the WDT argument for 1..n variable files.
-     *
-     * @return variable_file argument for WDT command.
-     */
-    @SuppressWarnings("unused")
-    public String wdtVariableFileArgument() {
-        return wdtGetFileArgument("-variable_file ", wdtVariableList);
-    }
-
-    private String wdtGetFileArgument(String wdtParameterName, List<String> filenames) {
-        StringJoiner result = new StringJoiner(",", wdtParameterName, "");
-        result.setEmptyValue("");
-        for (String name : filenames) {
-            result.add(wdt_model_home() + "/" + name);
-        }
-        return result.toString();
     }
 
     /**
@@ -785,16 +662,6 @@ public class DockerfileOptions {
     }
 
     /**
-     * Toggle WDT domain creation ON.
-     *
-     * @return this DockerfileOptions object
-     */
-    public DockerfileOptions setWdtEnabled() {
-        useWdt = true;
-        return this;
-    }
-
-    /**
      * Referenced by Dockerfile template, location in the image where the builder should write temporary files.
      *
      * @return the full path to the temporary directory that should be used.
@@ -802,82 +669,6 @@ public class DockerfileOptions {
     @SuppressWarnings("unused")
     public String tempDir() {
         return tempDirectory;
-    }
-
-    /**
-     * Referenced by Dockerfile template, provides the command to run for WDT.  The default is createDomain.sh.
-     *
-     * @return the name of the WDT script file.
-     */
-    @SuppressWarnings("unused")
-    public String wdtCommand() {
-        return wdtOperation.getScript();
-    }
-
-    /**
-     * Set the desired WDT Operation to use during update.
-     *
-     * @param value CREATE, DEPLOY, or UPDATE.
-     */
-    public DockerfileOptions setWdtCommand(WdtOperation value) {
-        wdtOperation = value;
-        return this;
-    }
-
-    /**
-     * Enable WDT -use_encryption flag.
-     *
-     * @param value encryption key to use for WDT decryption
-     * @return this (builder)
-     */
-    public DockerfileOptions setWdtEncryptionKey(String value) {
-        wdtEncryptionKey = value;
-        return this;
-    }
-
-    @SuppressWarnings("unused")
-    public boolean isWdtUseEncryption() {
-        return wdtEncryptionKey != null;
-    }
-
-    /**
-     * Referenced by Dockerfile template, provides the encryption key for WDT decryption.
-     *
-     * @return the encryption key.
-     */
-    @SuppressWarnings("unused")
-    public String wdtEncryptionKey() {
-        return wdtEncryptionKey;
-    }
-
-    /**
-     * Referenced by Dockerfile template, provides the domain type for WDT.
-     *
-     * @return the name of the WDT domain type.
-     */
-    @SuppressWarnings("unused")
-    public String domainType() {
-        return wdtDomainType;
-    }
-
-    /**
-     * Set the desired WDT domain type parameter.
-     *
-     * @param value WLS, JRF, ...
-     */
-    public DockerfileOptions setWdtDomainType(String value) {
-        wdtDomainType = value;
-        return this;
-    }
-
-    public DockerfileOptions setJavaOptions(String value) {
-        wdtJavaOptions = value;
-        return this;
-    }
-
-    public DockerfileOptions setWdtModelOnly(boolean value) {
-        wdtModelOnly = value;
-        return this;
     }
 
     @SuppressWarnings("unused")
@@ -888,35 +679,6 @@ public class DockerfileOptions {
     public DockerfileOptions setWdtInstallerFilename(String value) {
         wdtInstallerFilename = value;
         return this;
-    }
-
-    public boolean modelOnly() {
-        return wdtModelOnly;
-    }
-
-    @SuppressWarnings("unused")
-    public boolean runRcu() {
-        return wdtRunRcu;
-    }
-
-    public DockerfileOptions setRunRcu(boolean value) {
-        wdtRunRcu = value;
-        return this;
-    }
-
-    @SuppressWarnings("unused")
-    public boolean strictValidation() {
-        return wdtStrictValidation;
-    }
-
-    public DockerfileOptions setWdtStrictValidation(boolean value) {
-        wdtStrictValidation = value;
-        return this;
-    }
-
-    @SuppressWarnings("unused")
-    public String wlsdeploy_properties() {
-        return wdtJavaOptions;
     }
 
     /**
@@ -1049,26 +811,6 @@ public class DockerfileOptions {
      * @return list of commands as Strings.
      */
     @SuppressWarnings("unused")
-    public List<String> beforeWdtCommand() {
-        return getAdditionalCommandsForSection(AdditionalBuildCommands.BEFORE_WDT);
-    }
-
-    /**
-     * Referenced by Dockerfile template, provides additional build commands supplied by the user.
-     *
-     * @return list of commands as Strings.
-     */
-    @SuppressWarnings("unused")
-    public List<String> afterWdtCommand() {
-        return getAdditionalCommandsForSection(AdditionalBuildCommands.AFTER_WDT);
-    }
-
-    /**
-     * Referenced by Dockerfile template, provides additional build commands supplied by the user.
-     *
-     * @return list of commands as Strings.
-     */
-    @SuppressWarnings("unused")
     public List<String> finalBuildCommands() {
         return getAdditionalCommandsForSection(AdditionalBuildCommands.FINAL_BLD);
     }
@@ -1122,24 +864,6 @@ public class DockerfileOptions {
     @SuppressWarnings("unused")
     public List<String> java_pkg() {
         return javaInstaller;
-    }
-
-    /**
-     * Return the image/layer used during the container build for the WDT operations.
-     * @return wls_build or value provided by setWdtBase()
-     */
-    @SuppressWarnings("unused")
-    public String wdtBase() {
-        if (Utils.isEmptyString(wdtBase)) {
-            return "wls_build"; // By default, use the image layer created from the Oracle Home install
-        } else {
-            return wdtBase;
-        }
-    }
-
-    public DockerfileOptions setWdtBase(String value) {
-        wdtBase = value;
-        return this;
     }
 
     /**
@@ -1203,7 +927,6 @@ public class DockerfileOptions {
     public boolean includeBinaryOsPackages() {
         return includeBinaryOsPackages;
     }
-
 
     /**
      * Returns true if BusyBox options should be used in the Dockerfile.

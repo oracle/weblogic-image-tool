@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @ReduceTestLogging(loggerClass = MiddlewareInstall.class)
@@ -72,17 +73,51 @@ class DockerfileBuilderTest {
         DockerfileOptions dockerfileOptions = new DockerfileOptions("123")
             .setPatchingEnabled()
             .setOPatchPatchingEnabled()
-            .setWdtEnabled()
-            .setWdtDomainType("WLS")
             .setWdtModels(Arrays.asList("model1.yaml", "model2.yaml"))
             .setPackageInstaller(PackageManagerType.YUM)
             .setWdtInstallerFilename("weblogic-deploy.zip")
             .setMiddlewareInstall(install);
 
         MustacheFactory mf = new DefaultMustacheFactory(new File("src/main/resources/docker-files"));
-        Mustache mustache = mf.compile("Create_Image.mustache");
-        mustache.execute(new StringWriter(), dockerfileOptions).flush();
-        assertTrue(true);
+        for (String template : Arrays.asList("Create_Image.mustache", "Update_Image.mustache")) {
+            Mustache mustache = mf.compile(template);
+            StringWriter writer = new StringWriter();
+            mustache.execute(writer, dockerfileOptions).flush();
+            String dockerfile = writer.toString();
+            assertFalse(dockerfile.contains("wdt_build"), template);
+            assertFalse(dockerfile.contains("DOMAIN_HOME"), template);
+            assertFalse(dockerfile.contains("WDT_HOME"), template);
+            assertFalse(dockerfile.contains("weblogic-deploy"), template);
+            assertTrue(dockerfile.contains("OPatch"), template);
+        }
+    }
+
+    @Test
+    void auxiliaryTemplateStillPackagesWdtAndModelsWithoutRunningDomainScripts() {
+        for (String installer : Arrays.asList("weblogic-deploy.zip", "weblogic-deploy.tar.gz", null)) {
+            DockerfileOptions options = new DockerfileOptions("aux-test")
+                .setWdtHome("/auxiliary").setWdtModelHome("/models")
+                .setWdtModels(Arrays.asList("model1.yaml", "model2.yaml"))
+                .setWdtArchives(Arrays.asList("archive.zip"))
+                .setWdtVariables(Arrays.asList("variables.properties"))
+                .setWdtInstallerFilename(installer);
+            StringWriter writer = new StringWriter();
+            new DefaultMustacheFactory("docker-files").compile("aux-image.mustache").execute(writer, options);
+            String dockerfile = writer.toString();
+            assertTrue(dockerfile.contains("AUXILIARY_IMAGE_PATH=/auxiliary"));
+            assertTrue(dockerfile.contains("WDT_MODEL_HOME=/models"));
+            for (String filename : Arrays.asList("model1.yaml", "model2.yaml", "archive.zip", "variables.properties")) {
+                assertTrue(dockerfile.contains(filename));
+            }
+            if (installer != null) {
+                assertTrue(dockerfile.contains(installer));
+                assertTrue(dockerfile.contains(installer.endsWith(".zip") ? "unzip -q" : "tar zxf"));
+            } else {
+                assertFalse(dockerfile.contains("weblogic-deploy"));
+            }
+            assertFalse(dockerfile.contains("createDomain.sh"));
+            assertFalse(dockerfile.contains("validateModel.sh"));
+        }
     }
 
     @Test

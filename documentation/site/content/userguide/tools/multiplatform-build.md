@@ -90,7 +90,7 @@ You can verify if you can run a pod using the emulator for a different platform.
 environment and want to run `arm64` images, then you can:
 
 ```bash
-$ docker run -it --platform linux/arm64 --rm ghcr.io/oracle/oraclelinux:8-slim sh 
+$ docker run -it --platform linux/arm64 --rm ghcr.io/oracle/oraclelinux:9-slim sh
 ```
 In the terminal session, run `microdnf update`
 

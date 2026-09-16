@@ -11,7 +11,6 @@ import com.oracle.weblogic.imagetool.api.model.CommandResponse;
 import com.oracle.weblogic.imagetool.logging.LoggingFacade;
 import com.oracle.weblogic.imagetool.logging.LoggingFactory;
 import com.oracle.weblogic.imagetool.util.Utils;
-import picocli.CommandLine.ArgGroup;
 import picocli.CommandLine.Command;
 
 @Command(
@@ -34,16 +33,10 @@ public class CreateImage extends CommonCreateOptions implements Callable<Command
             initializeOptions();
             prepareNewImage();
 
-            // build wdt args if user passes --wdtModelPath
-            wdtOptions.handleWdtArgs(dockerfileOptions, buildDir());
-
             // Create Dockerfile
             String dockerfile = Utils.writeDockerfile(buildDir() + File.separator + "Dockerfile",
                 "Create_Image.mustache", dockerfileOptions, dryRun);
             runImageBuild(dockerfile);
-            if (!dryRun) {
-                wdtOptions.handleResourceTemplates(imageTag());
-            }
         } catch (Exception ex) {
             logger.fine("**ERROR**", ex);
             return CommandResponse.error(ex.getMessage());
@@ -54,7 +47,4 @@ public class CreateImage extends CommonCreateOptions implements Callable<Command
         return successfulBuildResponse(startTime);
     }
 
-
-    @ArgGroup(exclusive = false, heading = "WDT Options%n")
-    private final WdtFullOptions wdtOptions = new WdtFullOptions();
 }

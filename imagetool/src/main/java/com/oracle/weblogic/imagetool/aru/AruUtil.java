@@ -27,10 +27,6 @@ import com.oracle.weblogic.imagetool.util.Architecture;
 import com.oracle.weblogic.imagetool.util.HttpUtil;
 import com.oracle.weblogic.imagetool.util.Utils;
 import com.oracle.weblogic.imagetool.util.XPathUtil;
-import org.apache.hc.client5.http.HttpResponseException;
-import org.apache.hc.client5.http.fluent.Request;
-import org.apache.hc.core5.http.HttpStatus;
-import org.apache.hc.core5.util.Timeout;
 import org.w3c.dom.Document;
 import org.w3c.dom.NodeList;
 
@@ -44,7 +40,6 @@ import static com.oracle.weblogic.imagetool.util.Utils.not;
 public class AruUtil {
 
     private static final LoggingFacade logger = LoggingFactory.getLogger(AruUtil.class);
-    private static final Timeout REQUEST_TIMEOUT = Timeout.ofSeconds(30);
     private static final String GENERIC_NAME = "Generic";
     private static final String AMD_NAME = "linux/amd64";
     private static final String ARM_NAME = "linux/arm64";
@@ -129,7 +124,8 @@ public class AruUtil {
                 || "15.1.1.0.0".equals(baseVersion))) {
                 continue;
             }
-            List<AruPatch> psuList = getLatestPsu(product, baseVersion, architecture, userId, password);
+            String productVersion = type.productVersion(product, baseVersion);
+            List<AruPatch> psuList = getLatestPsu(product, productVersion, architecture, userId, password);
             if (!psuList.isEmpty()) {
                 for (AruPatch psu: psuList) {
                     String patchAndVersion = psu.patchId() + "_" + psu.version();
@@ -137,7 +133,7 @@ public class AruUtil {
                     result.add(psu);
                 }
             } else {
-                logger.info("IMG-0001", product.description(), version);
+                logger.info("IMG-0001", product.description(), productVersion);
             }
         }
         if (result.isEmpty()) {
@@ -214,7 +210,9 @@ public class AruUtil {
                 || "15.1.1.0.0".equals(baseVersion))) {
                 continue;
             }
-            List<AruPatch> patches = getRecommendedPatches(type, product, baseVersion, architecture, userId, password);
+            String productVersion = type.productVersion(product, baseVersion);
+            List<AruPatch> patches = getRecommendedPatches(type, product, productVersion,
+                architecture, userId, password);
 
             if (!patches.isEmpty()) {
                 patches.forEach(p -> logger.info("IMG-0068", product.description(), p.patchId(), p.description()));
@@ -449,15 +447,16 @@ public class AruUtil {
         if (username == null || username.isEmpty() || password == null || password.isEmpty()) {
             return false;
         }
-        AruHttpHelper aruHttpHelper = new AruHttpHelper(username, password);
+        return checkCredentials(new AruHttpHelper(username, password));
+    }
+
+    boolean checkCredentials(AruHttpHelper aruHttpHelper) {
         try {
             aruHttpHelper.execSearch(ARU_LANG_URL);
         } catch (IOException e) {
-            Throwable cause = (e.getCause() == null) ? e : e.getCause();
-            if (cause instanceof HttpResponseException
-                    && ((HttpResponseException) cause).getStatusCode() == HttpStatus.SC_UNAUTHORIZED) {
-                return false;
-            }
+            // The JDK may report exhausted authentication challenges as IOException, without a response status.
+            logger.warning("Could not validate Oracle Support credentials: {0}", e.getMessage());
+            return false;
         }
         return aruHttpHelper.success();
     }
@@ -555,8 +554,10 @@ public class AruUtil {
             return retry(() -> downloadPatch(aruPatch, targetDir, username, password));
         } catch (AruException | RetryFailedException e) {
             logger.severe("IMG-0120");
-            throw logger.throwing(
-                new FileNotFoundException(Utils.getMessage("IMG-0037", aruPatch.patchId(), aruPatch.version())));
+            FileNotFoundException failure =
+                new FileNotFoundException(Utils.getMessage("IMG-0037", aruPatch.patchId(), aruPatch.version()));
+            failure.initCause(e);
+            throw logger.throwing(failure);
         }
 
     }
@@ -570,10 +571,7 @@ public class AruUtil {
         String filename = targetDir + File.separator + aruPatch.fileName();
         logger.info("IMG-0018", aruPatch.patchId());
         try {
-            HttpUtil.getHttpExecutor(username, password)
-                .execute(Request.get(aruPatch.downloadUrl()).connectTimeout(REQUEST_TIMEOUT)
-                    .responseTimeout(REQUEST_TIMEOUT))
-                .saveContent(new File(filename));
+            HttpUtil.downloadFile(aruPatch.downloadUrl(), new File(filename).toPath(), username, password);
         } catch (Exception ex) {
             String message = Utils.getMessage("IMG-0107", filename, aruPatch.downloadUrl(), ex.getLocalizedMessage());
             logger.severe(message);
@@ -613,26 +611,37 @@ public class AruUtil {
 
     // create an environment variable that can override the tries count (undocumented)
     private static <T> T retry(MethodToRetry<T> call) throws AruException, RetryFailedException {
+        Exception lastFailure = null;
         for (int i = 0; i < rest().getMaxRetries(); i++) {
+            if (Thread.currentThread().isInterrupted()) {
+                throw new AruException("HTTP operation interrupted", lastFailure);
+            }
             try {
                 return call.process();
             } catch (UnknownHostException e) {
                 throw new AruException(e.getLocalizedMessage(), e);
             } catch (IOException | XPathExpressionException e) {
+                lastFailure = e;
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new AruException("HTTP operation interrupted", e);
+                }
                 logger.info("IMG-0106", e.getMessage(), (i + 1), rest().getMaxRetries());
             }
             try {
-                if (rest().getRetryInterval() > 0) {
+                if (i + 1 < rest().getMaxRetries() && rest().getRetryInterval() > 0) {
                     logger.finer("Waiting {0} ms before retry...", rest().getRetryInterval());
                     Thread.sleep(rest().getRetryInterval());
                 }
             } catch (InterruptedException wakeAndAbort) {
                 logger.warning("Process interrupted!");
                 Thread.currentThread().interrupt();
+                throw new AruException("HTTP operation interrupted", wakeAndAbort);
             }
         }
         // When all retries are exhausted, raise an ARU exception to exit the process (give up)
-        throw logger.throwing(new RetryFailedException());
+        RetryFailedException failure = new RetryFailedException();
+        failure.initCause(lastFailure);
+        throw logger.throwing(failure);
     }
 
     /**
