@@ -316,6 +316,10 @@ class CommonOptionsTest {
         assertTrue(warning.startsWith("If the target architecture is emulated"));
         assertTrue(warning.contains("middleware installation or OPatch operations"));
         assertTrue(warning.contains("not version-specific"));
+        assertTrue(warning.contains("Docker or Podman"));
+        assertTrue(warning.contains("latest stable QEMU release supported"));
+        assertTrue(warning.contains("verify the emulator used by the build worker"));
+        assertTrue(warning.contains("an update does not guarantee a fix"));
         assertTrue(warning.contains("native builder"));
         assertTrue(warning.contains("root cause is unconfirmed"));
     }

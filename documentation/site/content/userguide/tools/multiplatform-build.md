@@ -57,6 +57,69 @@ Do not combine `--push` and `--load`. Registry publishing requires an appropriat
 `--dryRun --skipcleanup` prints the build/publish commands and retains the context without executing them;
 the Podman version check runs only for an actual multi-platform build.
 
+### Checking versions
+
+Use maintained Docker, Buildx, and Podman releases supported by your environment. Image Tool enforces
+Podman 5.0+ for multi-platform builds, but does not enforce a numeric Docker, Buildx, or QEMU minimum.
+No QEMU minimum has been established that guarantees freedom from installation or OPatch hangs.
+
+For Docker, check both the client and server, the Buildx plugin, and the selected builder:
+
+```bash
+docker version
+docker buildx version
+docker buildx ls
+docker buildx inspect --bootstrap
+```
+
+`docker --version` alone reports only the client. Inspect each builder node's endpoint, BuildKit version,
+and supported platforms; `--bootstrap` can start the builder. Use the same context and builder as the
+Image Tool command, including any `DOCKER_CONTEXT` or `BUILDX_BUILDER` setting.
+See [Docker version](https://docs.docker.com/reference/cli/docker/version/) and
+[Buildx inspect](https://docs.docker.com/reference/cli/docker/buildx/inspect/).
+
+For Podman, check the client and, for remote connections, the server:
+
+```bash
+podman version
+podman version --format '{{.Client.Version}} {{if .Server}}{{.Server.Version}}{{end}}'
+```
+
+Both reported versions must be 5.0 or later for multi-platform builds. Use the same connection and
+rootless or rootful invocation as the build. See [Podman version](https://docs.podman.io/en/latest/markdown/podman-version.1.html).
+
+If using the `tonistiigi/binfmt` helper, check the QEMU version bundled in the helper image:
+
+```bash
+docker run --rm --pull=always docker.io/tonistiigi/binfmt:latest --version
+# Podman alternative:
+podman run --rm --pull=always docker.io/tonistiigi/binfmt:latest --version
+```
+
+These commands only report the downloaded helper's version; they do not install or update the worker's
+emulator registration. See the [helper documentation](https://github.com/tonistiigi/binfmt).
+
+On the Linux machine or VM actually running the build, inspect the registration for the target architecture:
+
+```bash
+# amd64 target (for example, on an arm64 worker):
+cat /proc/sys/fs/binfmt_misc/qemu-x86_64
+# arm64 target (for example, on an amd64 worker):
+cat /proc/sys/fs/binfmt_misc/qemu-aarch64
+```
+
+Check that the entry is enabled and inspect its `interpreter` and `flags`. If the interpreter path exists
+on that worker, run that exact binary with `--version`; for example, `/usr/bin/qemu-x86_64 --version`
+when that is the registered path. With the `F` flag, the kernel retains the binary opened at registration
+time, so the file currently at that path may not be the registered binary. A container-installed path
+may not exist on the worker filesystem at all. See [kernel binfmt_misc documentation](https://www.kernel.org/doc/html/latest/admin-guide/binfmt-misc.html).
+
+For Colima, inspect inside the selected Colima VM, not macOS. For remote builders, inspect the remote
+worker. Some BuildKit environments supply their own emulators; use that provider's version and update
+procedure. Do not treat the helper image version or a system QEMU package version as proof of the active
+emulator version. Update registrations only when affected builds and workloads are stopped, then retry
+a cross-architecture build; retain the emulation warning even after successful tests.
+
 When building cross or multi-platform images, the `docker` or `podman` command depends on QEMU emulation setup in the build environment. In 
 a Linux environment, you can add QEMU support depending on your distribution and releases.  You will also need to setup
 the `bin-fmt` support in the container environment.  Note: If you reboot, reset or purge the build system, you will need

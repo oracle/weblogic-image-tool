@@ -7,8 +7,9 @@ description: "Learn about the Image Tool's prerequisites."
 ---
 
 - A container image client on the build machine, such as Docker or Podman.
-  - For Docker, a minimum version of 18.03.1.ce is required.
-  - For Podman, a minimum version of 3.0.1 is required.
+  - For Docker, use a maintained Engine and Buildx plugin. Buildx is used by default; the selected builder must support the requested platforms and output mode.
+  - For Podman, a minimum version of 3.0.1 is required for single-platform builds. Multi-platform builds require 5.0 or later on both the client and server (when remote).
+  - For cross-architecture builds, use the latest stable QEMU release supported by your build environment. See [version checks and multi-platform prerequisites]({{< relref "tools/multiplatform-build.md#checking-versions" >}}); newer versions do not guarantee that emulated installation or patching will complete.
 - An installed version of Java to run Image Tool, version 11 or later. This does not change the JDK versions supported inside generated images; `--jdkVersion` still selects the image's JDK independently.
 - Installers for Oracle WebLogic Server and Oracle JDK from the [Oracle Software Delivery Cloud](https://edelivery.oracle.com) for installation into the new image.
 - When using the `imagetool` alias from `setup.sh` instead of the shell script (`imagetool.sh`), Bash version 4.0 or later is required for `<tab>` command completion.
