@@ -44,8 +44,11 @@ Nothing is pushed implicitly. See [Docker multi-platform builds](https://docs.do
 
 For multi-platform Podman builds, Image Tool requires Podman 5.0+ on both the client and server
 (when remote). This is the supported baseline, not a claim that the feature first appeared in 5.0.
-Podman builds all requested platforms with `podman build --platform ... --manifest <tag>` and stores
-the manifest locally. `--load` is unnecessary with Podman. When `--push` is requested, a successful
+Podman builds all requested platforms with `podman build --platform ... --manifest <temporary-name>`.
+After a successful build, Image Tool assigns the requested tag to the new manifest and removes its
+temporary name. Rebuilding a tag replaces its manifest instead of accumulating entries from previous builds;
+a failed build leaves the previous tagged result intact. `--load` is unnecessary with Podman.
+When `--push` is requested, a successful
 multi-platform build is followed by `podman manifest push --all <tag>`; single-platform results use
 `podman push <tag>`. There is no Image Tool loop creating per-platform tags or assembling manifests.
 See [Podman build](https://docs.podman.io/en/v5.0.0/markdown/podman-build.1.html).

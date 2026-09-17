@@ -1,4 +1,4 @@
-// Copyright (c) 2021, 2024, Oracle and/or its affiliates.
+// Copyright (c) 2021, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.builder;
@@ -120,6 +120,35 @@ class BuilderTest {
         assertEquals("podman build --tag test:single --platform linux/arm64 /some/context",
             new BuildCommand("podman", BUILD_CONTEXT).tag("test:single")
                 .platform(Collections.singletonList("linux/arm64")).toString());
+    }
+
+    @Test
+    void podmanStagingManifestDoesNotChangeRequestedTag() {
+        BuildCommand command = new BuildCommand("podman", BUILD_CONTEXT).tag("test:final")
+            .platform(Arrays.asList("linux/amd64", "linux/arm64")).manifest("localhost/test:staging");
+        assertEquals("podman build --manifest localhost/test:staging --platform linux/amd64,linux/arm64 /some/context",
+            command.toString());
+        assertEquals("test:final", command.getTagName());
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void manifestFollowupCommandsPreserveBuildLog(@TempDir Path tempDir) throws Exception {
+        Path engine = tempDir.resolve("podman");
+        Files.write(engine, "#!/bin/sh\nprintf '%s\\n' \"$*\"\n".getBytes(StandardCharsets.UTF_8));
+        assertTrue(engine.toFile().setExecutable(true));
+        for (boolean directory : Arrays.asList(false, true)) {
+            Path log = directory ? Files.createDirectory(tempDir.resolve("logs")) : tempDir.resolve("build.log");
+            Path logFile = directory ? log.resolve("dockerbuild.log") : log;
+            Files.writeString(logFile, "old build output\n");
+            new BuildCommand(engine.toString(), BUILD_CONTEXT).tag("test:single").run(log);
+            PodmanManifestCommand.tag(engine.toString(), "localhost/test:staging", "test:final").run(log);
+            PodmanManifestCommand.removeStagingTag(engine.toString(), "localhost/test:staging").run(log);
+            new PushCommand(engine.toString()).manifest(true).tag("test:final").run(log);
+            assertEquals(Arrays.asList("build --tag test:single /some/context",
+                "tag localhost/test:staging test:final", "manifest rm localhost/test:staging",
+                "manifest push --all test:final"), Files.readAllLines(logFile));
+        }
     }
 
     @Test

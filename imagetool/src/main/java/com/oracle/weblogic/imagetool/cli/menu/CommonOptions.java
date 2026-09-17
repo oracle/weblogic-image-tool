@@ -25,6 +25,7 @@ import com.oracle.weblogic.imagetool.api.model.CommandResponse;
 import com.oracle.weblogic.imagetool.aru.InvalidCredentialException;
 import com.oracle.weblogic.imagetool.builder.AbstractCommand;
 import com.oracle.weblogic.imagetool.builder.BuildCommand;
+import com.oracle.weblogic.imagetool.builder.PodmanManifestCommand;
 import com.oracle.weblogic.imagetool.builder.PushCommand;
 import com.oracle.weblogic.imagetool.cli.HelpVersionProvider;
 import com.oracle.weblogic.imagetool.cli.PlatformConverter;
@@ -128,6 +129,13 @@ public abstract class CommonOptions {
         BuildCommand build = getInitialBuildCmd(contextFolder);
         List<AbstractCommand> commands = new ArrayList<>();
         commands.add(build);
+        if (build.isPodman() && build.getBuildPlatforms().size() > 1) {
+            // Podman appends to an existing --manifest. Never build into the user's previous result.
+            String stagingManifest = "localhost/imagetool-build:" + UUID.randomUUID();
+            build.manifest(stagingManifest);
+            commands.add(PodmanManifestCommand.tag(build.getExecutable(), stagingManifest, imageTag));
+            commands.add(PodmanManifestCommand.removeStagingTag(build.getExecutable(), stagingManifest));
+        }
         if (build.isPodman() && push) {
             commands.add(new PushCommand(build.getExecutable()).manifest(build.getBuildPlatforms().size() > 1)
                 .tag(imageTag));

@@ -48,6 +48,11 @@ public class PushCommand extends AbstractCommand {
 
 
     @Override
+    protected boolean appendLog() {
+        return true;
+    }
+
+    @Override
     public List<String> getCommand(boolean showPasswords) {
         List<String> result = new ArrayList<>();
         result.add(executable);

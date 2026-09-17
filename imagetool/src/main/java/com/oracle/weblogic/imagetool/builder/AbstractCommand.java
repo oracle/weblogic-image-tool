@@ -1,4 +1,4 @@
-// Copyright (c) 2024, Oracle and/or its affiliates.
+// Copyright (c) 2024, 2026, Oracle and/or its affiliates.
 // Licensed under the Universal Permissive License v 1.0 as shown at https://oss.oracle.com/licenses/upl.
 
 package com.oracle.weblogic.imagetool.builder;
@@ -14,6 +14,7 @@ import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
 
 import com.oracle.weblogic.imagetool.logging.LoggingFacade;
@@ -25,6 +26,14 @@ public abstract class AbstractCommand {
     private static final LoggingFacade logger = LoggingFactory.getLogger(AbstractCommand.class);
 
     public abstract List<String> getCommand(boolean showPasswords);
+
+    /**
+     * Follow-up commands append to the build log instead of replacing the compiler/installer output.
+     * @return true for commands executed after the build
+     */
+    protected boolean appendLog() {
+        return false;
+    }
 
     /**
      * Executes the given docker command and writes the process stdout to log.
@@ -73,10 +82,12 @@ public abstract class AbstractCommand {
                 } else {
                     if (Files.isDirectory(logFilePath)) {
                         logFilePath = Paths.get(logFilePath.toAbsolutePath().toString(), "dockerbuild.log");
-                        if (Files.exists(logFilePath)) {
+                        if (Files.exists(logFilePath) && !appendLog()) {
                             Files.delete(logFilePath);
                         }
-                        Files.createFile(logFilePath);
+                        if (!Files.exists(logFilePath)) {
+                            Files.createFile(logFilePath);
+                        }
                     }
                 }
             } catch (IOException e) {
@@ -97,7 +108,9 @@ public abstract class AbstractCommand {
 
             try  {
                 if (dockerLogPath != null) {
-                    fileOutputStream = Files.newOutputStream(dockerLogPath);
+                    fileOutputStream = Files.newOutputStream(dockerLogPath, StandardOpenOption.CREATE,
+                        StandardOpenOption.WRITE,
+                        appendLog() ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING);
                     logWriter = new PrintWriter(new BufferedWriter(new OutputStreamWriter(fileOutputStream)),
                         true);
                 }

@@ -133,7 +133,7 @@ class CliParityTest {
         CreateImage command = create("--tag", "test:build", "--platform", "linux/amd64,linux/arm64", "--push");
         assertEquals("/configured/podman", command.getBuildCommands("/context").get(0).getCommand(false).get(0));
         assertEquals("/configured/podman manifest push --all test:build",
-            command.getBuildCommands("/context").get(1).toString());
+            command.getBuildCommands("/context").get(3).toString());
         assertEquals("/explicit/docker", create("--tag", "test:build", "--builder", "/explicit/docker")
             .getInitialBuildCmd("/context").getExecutable());
     }

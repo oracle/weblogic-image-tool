@@ -12,7 +12,9 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -34,6 +36,7 @@ import picocli.CommandLine;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -100,12 +103,16 @@ class CommonOptionsTest {
     }
 
     @Test
-    void podmanAssemblesManifestWithoutManualCommandsOrImplicitPush() {
+    void podmanBuildsFreshManifestAndTagsItWithoutImplicitPush() {
         List<AbstractCommand> commands = buildCommand("--builder", "/usr/bin/podman", "--platform", "linux/arm64")
             .getBuildCommands("/context");
-        assertEquals(1, commands.size());
+        assertEquals(3, commands.size());
         List<String> build = commands.get(0).getCommand(false);
         assertTrue(build.contains("--manifest"));
+        String staging = build.get(build.indexOf("--manifest") + 1);
+        assertTrue(staging.startsWith("localhost/imagetool-build:"));
+        assertEquals("/usr/bin/podman tag " + staging + " test:build", commands.get(1).toString());
+        assertEquals("/usr/bin/podman manifest rm " + staging, commands.get(2).toString());
         assertTrue(build.contains("linux/amd64,linux/arm64"));
         assertFalse(build.contains("--tag"));
         assertFalse(build.contains("buildx"));
@@ -116,11 +123,121 @@ class CommonOptionsTest {
     void podmanPushesAllManifestImagesOnlyWhenRequested() {
         List<AbstractCommand> commands = buildCommand("--builder", "podman", "--platform", "linux/arm64", "--push")
             .getBuildCommands("/context");
-        assertEquals(2, commands.size());
-        assertEquals("podman manifest push --all test:build", commands.get(1).toString());
+        assertEquals(4, commands.size());
+        assertEquals("podman manifest push --all test:build", commands.get(3).toString());
         assertFalse(commands.get(0).getCommand(false).contains("--push"));
         assertEquals("podman push test:build", buildCommand("--builder", "podman", "--push")
             .getBuildCommands("/context").get(1).toString());
+    }
+
+    @Test
+    void podmanRebuildThenPushPublishesOnlyCurrentPlatforms(@TempDir Path tempDir) throws Exception {
+        Map<String, List<String>> manifests = new HashMap<>();
+        List<String> published = new ArrayList<>();
+        manifests.put("unrelated:keep", Arrays.asList("existing"));
+        CreateImage first = simulatedPodman(manifests, published, "first", false, false);
+        first.setBuildDirectory(tempDir.toString());
+        first.runImageBuild("FROM scratch");
+        assertTrue(published.isEmpty());
+        assertEquals(Arrays.asList("first:linux/amd64", "first:linux/arm64"), manifests.get("test:build"));
+
+        CreateImage second = simulatedPodman(manifests, published, "second", true, false);
+        second.setBuildDirectory(tempDir.toString());
+        second.runImageBuild("FROM scratch");
+        assertEquals(Arrays.asList("second:linux/amd64", "second:linux/arm64"), manifests.get("test:build"));
+        assertEquals(manifests.get("test:build"), published);
+        assertEquals(Arrays.asList("existing"), manifests.get("unrelated:keep"));
+        assertEquals(2, manifests.size(), "Successful builds remove their temporary names only");
+    }
+
+    @Test
+    void failedPodmanRebuildPreservesPreviousManifestAndDoesNotPush(@TempDir Path tempDir) throws Exception {
+        Map<String, List<String>> manifests = new HashMap<>();
+        manifests.put("test:build", Arrays.asList("previous:linux/amd64", "previous:linux/arm64"));
+        List<String> published = new ArrayList<>();
+        CreateImage image = simulatedPodman(manifests, published, "failed", true, true);
+        image.setBuildDirectory(tempDir.toString());
+        assertThrows(IOException.class, () -> image.runImageBuild("FROM scratch"));
+        assertEquals(Arrays.asList("previous:linux/amd64", "previous:linux/arm64"), manifests.get("test:build"));
+        assertTrue(published.isEmpty());
+    }
+
+    private CreateImage simulatedPodman(Map<String, List<String>> manifests, List<String> published,
+                                       String generation, boolean push, boolean fail) {
+        CreateImage image = new CreateImage() {
+            @Override
+            void runDockerCommand(String dockerfile, AbstractCommand command) throws IOException {
+                List<String> args = command.getCommand(false);
+                switch (args.get(1)) {
+                    case "build":
+                        String name = args.get(args.indexOf("--manifest") + 1);
+                        assertNotEquals("test:build", name);
+                        // Model Podman's append behavior, including a partial build before a failure.
+                        List<String> entries = manifests.computeIfAbsent(name, key -> new ArrayList<>());
+                        entries.add(generation + ":linux/amd64");
+                        if (fail) {
+                            throw new IOException("simulated failure of second platform");
+                        }
+                        entries.add(generation + ":linux/arm64");
+                        break;
+                    case "tag":
+                        manifests.put(args.get(3), manifests.get(args.get(2)));
+                        break;
+                    case "manifest":
+                        if ("rm".equals(args.get(2))) {
+                            assertNotEquals("test:build", args.get(3));
+                            assertEquals(manifests.get("test:build"), manifests.get(args.get(3)));
+                            manifests.remove(args.get(3));
+                        } else {
+                            assertEquals(Arrays.asList("manifest", "push", "--all", "test:build"), args.subList(1, 5));
+                            published.addAll(manifests.get("test:build"));
+                        }
+                        break;
+                    default:
+                        fail("Unexpected command: " + command);
+                }
+            }
+        };
+        new CommandLine(image).parseArgs("--tag", "test:build", "--builder", "podman",
+            "--platform", "linux/amd64,linux/arm64", "--push=" + push);
+        return image;
+    }
+
+    @Test
+    void eachPodmanBuildUsesDifferentStagingManifest() {
+        CreateImage image = buildCommand("--builder", "podman", "--platform", "linux/arm64");
+        List<String> first = image.getBuildCommands("/context").get(0).getCommand(false);
+        List<String> second = image.getBuildCommands("/context").get(0).getCommand(false);
+        assertNotEquals(first.get(first.indexOf("--manifest") + 1), second.get(second.indexOf("--manifest") + 1));
+    }
+
+    @Test
+    void podmanDryRunDoesNotExecuteTagOrRemoval(@TempDir Path tempDir) throws Exception {
+        CreateImage image = buildCommand("--builder", "/nonexistent/podman", "--platform", "linux/arm64",
+            "--push", "--dryRun");
+        image.setBuildDirectory(tempDir.toString());
+        image.runImageBuild("FROM scratch");
+    }
+
+    @Test
+    void failedManifestTagCleanupOrPushStopsRemainingCommands(@TempDir Path tempDir) throws Exception {
+        for (int failureStep : Arrays.asList(2, 3, 4)) {
+            List<String> attempted = new ArrayList<>();
+            CreateImage image = new CreateImage() {
+                @Override
+                void runDockerCommand(String dockerfile, AbstractCommand command) throws IOException {
+                    attempted.add(command.toString());
+                    if (attempted.size() == failureStep) {
+                        throw new IOException("simulated command failure");
+                    }
+                }
+            };
+            new CommandLine(image).parseArgs("--tag", "test:build", "--builder", "podman",
+                "--platform", "linux/amd64,linux/arm64", "--push");
+            image.setBuildDirectory(tempDir.toString());
+            assertThrows(IOException.class, () -> image.runImageBuild("FROM scratch"));
+            assertEquals(failureStep, attempted.size());
+        }
     }
 
     @Test

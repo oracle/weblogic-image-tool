@@ -27,6 +27,7 @@ public class BuildCommand extends AbstractCommand {
     private List<String> additionalOptions;
     private final String context;
     private boolean useBuildx = true;
+    private String manifestName;
     private List<String> buildPlatforms = new ArrayList<>();
 
     /**
@@ -53,6 +54,16 @@ public class BuildCommand extends AbstractCommand {
         }
         command.add("--tag");
         command.add(value);
+        return this;
+    }
+
+    /**
+     * Build a Podman multi-platform result into a fresh staging manifest instead of the final tag.
+     * @param value unique local manifest name
+     * @return this
+     */
+    public BuildCommand manifest(String value) {
+        manifestName = value;
         return this;
     }
 
@@ -256,10 +267,16 @@ public class BuildCommand extends AbstractCommand {
             result.add("buildx");
         }
         result.add("build");
-        for (String option : command) {
+        for (int i = 0; i < command.size(); i++) {
+            String option = command.get(i);
             if (!usesBuildx() || !"--force-rm".equals(option)) {
-                result.add(isPodman() && buildPlatforms.size() > 1 && "--tag".equals(option)
-                    ? "--manifest" : option);
+                if (isPodman() && buildPlatforms.size() > 1 && "--tag".equals(option)) {
+                    result.add("--manifest");
+                    String tag = command.get(++i);
+                    result.add(manifestName == null ? tag : manifestName);
+                } else {
+                    result.add(option);
+                }
             }
         }
         if (additionalOptions != null && !additionalOptions.isEmpty()) {
